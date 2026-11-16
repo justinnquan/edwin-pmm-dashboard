@@ -48,7 +48,7 @@ function rowFor(ids: number[], key: string, windowDays: number): SegmentRow {
   if (!ids.length || seats < MIN_N) {
     return { key, seats, gated: true, wau: null, activeRate: null, adoptionRate: null, retention: null, assoc: null, assocReason: null };
   }
-  const wau = windowMean("wau", ids, evalDate(), 7);
+  const wau = src().coverage.metrics.wau ? windowMean("wau", ids, evalDate(), 7) : null;
   const activeRate = wau != null && seats > 0 ? wau / seats : null;
   // Absent metrics read as 0, and a 0 renders as a confident "0.0%" rather
   // than a dash. Check the source carries them before dividing.

@@ -102,7 +102,11 @@ export default function AdoptionEngagement() {
             <Card className="p-6">
               <Unavailable
                 title="OKR gauges unavailable"
-                detail="Both gauges are shares of the licensed teacher population, and this source has no licence count. Provisioned seats per period would restore them — they are what the 70% Day-7 and 50% monthly-active OKRs are defined against."
+                detail={
+                  model.seats != null && !src().coverage.metrics.wau
+                    ? "Both gauges are modelled from weekly active teachers, and this source has none. Its active count is a running total for the school year, which says nothing about any one week or month, so it cannot stand in for the 70% Day-7 or 50% monthly-active OKRs."
+                    : "Both gauges are shares of the licensed teacher population, and this source has no licence count. Provisioned seats per period would restore them — they are what the 70% Day-7 and 50% monthly-active OKRs are defined against."
+                }
               />
             </Card>
           )}

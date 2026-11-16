@@ -52,7 +52,13 @@ export function createSyntheticSource(): DataSource {
   }));
 
   const coverage: Coverage = {
-    metrics: Object.fromEntries(ALL_METRICS.map((m) => [m, true])) as Coverage["metrics"],
+    metrics: {
+      ...(Object.fromEntries(ALL_METRICS.map((m) => [m, true])) as Coverage["metrics"]),
+      // School-year running totals come from the province's weekly report,
+      // which the generator does not model.
+      activeYtd: false,
+      newActive: false,
+    },
     reach: true,
     reachIsRecipients: false,
     // The generator allocates seats to cells by segment weight rather than

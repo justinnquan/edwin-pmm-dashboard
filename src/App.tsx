@@ -15,6 +15,7 @@ const CampaignCalendar = lazy(() => import("./pages/CampaignCalendar"));
 const AdoptionEngagement = lazy(() => import("./pages/AdoptionEngagement"));
 const Segments = lazy(() => import("./pages/Segments"));
 const DataImport = lazy(() => import("./pages/DataImport"));
+const BoardUptake = lazy(() => import("./pages/BoardUptake"));
 
 export default function App() {
   return (
@@ -28,6 +29,7 @@ export default function App() {
           <Route path="/timeline" element={<ActivityTimeline />} />
           <Route path="/adoption" element={<AdoptionEngagement />} />
           <Route path="/segments" element={<Segments />} />
+          <Route path="/boards" element={<BoardUptake />} />
           <Route path="/calendar" element={<CampaignCalendar />} />
           <Route path="/data" element={<DataImport />} />
           <Route path="*" element={<Navigate to="/" replace />} />

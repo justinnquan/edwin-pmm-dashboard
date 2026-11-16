@@ -22,6 +22,7 @@ import type {
 import { YOY_LAG, BASELINE_SMOOTH } from "../../analytics/constants";
 import { daysBetween, fromIso } from "../../lib/dates";
 import { DAILY_FACTS, CAMPAIGNS_TABLE, CAMPAIGN_REACH, RELEASES_TABLE } from "./schema";
+import type { EduFiles } from "./edu";
 
 const METRICS: Metric[] = [
   "wau",
@@ -89,6 +90,14 @@ const numOf = (v: string | undefined): number => {
   return Number.isFinite(n) ? n : 0;
 };
 
+/** A weekly count whose column is present but blank for a row has no figure
+    for that week — the first week of a running total that was already under
+    way when the report began. NaN carries that through as "no data"; zero
+    would chart as a week in which nobody logged in. An absent column stays
+    zero, as before, and coverage reports the metric unavailable. */
+const weekCount = (v: string | undefined): number =>
+  v === undefined ? 0 : v.trim() === "" ? NaN : numOf(v);
+
 const listOf = (v: string | undefined): string[] | undefined => {
   if (!v || !v.trim()) return undefined;
   return v
@@ -107,6 +116,14 @@ export interface InputFiles {
   reach?: string;
   releases?: string;
   label?: string;
+  /** The province's weekly report for a school year, each tab as CSV text.
+      Built into its own source beside the one above, never merged into it —
+      see ./input.ts. */
+  edu?: EduFiles;
+  /** Set when this source deliberately stands alone with no prior year (a
+      new population, not a missing export). Replaces the "supply last year"
+      warning with the reason, since there is nothing to supply. */
+  standalone?: string;
   /** Rows already parsed from a non-CSV source (a markdown table, a workbook).
       Supplying these skips CSV parsing; the column names must still match the
       contract in ./schema.ts, so every validation below applies unchanged. */
@@ -128,6 +145,8 @@ const WEEKLY_EXPANSION: Record<string, "repeat" | "divide"> = {
   wau: "repeat",
   // Already a 7-day count (first-time logins that week), like wau.
   new_logins: "repeat",
+  active_ytd: "repeat",
+  new_active: "repeat",
   aha_users: "repeat",
   retention_w4: "repeat",
   // Flows: a total accumulated over seven days.
@@ -136,12 +155,13 @@ const WEEKLY_EXPANSION: Record<string, "repeat" | "divide"> = {
   assignments_created: "divide",
 };
 
-/** Adds a `new_logins` column differenced from `cumulative_logins`, per
+/** Adds a weekly-new column differenced from a running total — new_logins
+    from cumulative_logins, new_active from active_ytd — per
     segment and in date order. Weekly rows give a weekly difference directly;
     daily rows are differenced and then summed over a trailing seven days, so
     both grains carry the same rolling-week meaning. A value that goes
     backwards (a correction in the source) counts as zero, never negative. */
-function withNewLogins(rows: Row[], weekly: boolean): Row[] {
+function withDifference(rows: Row[], weekly: boolean, total: string, out_: string): Row[] {
   const dateCol = weekly ? "week_starting" : "date";
   const groups = new Map<string, Row[]>();
   for (const r of rows) {
@@ -154,12 +174,12 @@ function withNewLogins(rows: Row[], weekly: boolean): Row[] {
   for (const g of groups.values()) {
     const sorted = [...g].sort((a, b) => (a[dateCol] ?? "").localeCompare(b[dateCol] ?? ""));
     const deltas = sorted.map((r, i) =>
-      Math.max(0, numOf(r.cumulative_logins) - (i ? numOf(sorted[i - 1].cumulative_logins) : 0))
+      Math.max(0, numOf(r[total]) - (i ? numOf(sorted[i - 1][total]) : 0))
     );
     sorted.forEach((r, i) => {
       let v = deltas[i];
       if (!weekly) for (let k = Math.max(0, i - 6); k < i; k++) v += deltas[k];
-      out.set(r, { ...r, new_logins: String(v) });
+      out.set(r, { ...r, [out_]: String(v) });
     });
   }
   return rows.map((r) => out.get(r)!);
@@ -224,6 +244,15 @@ export function buildFileSource(files: InputFiles): ValidationReport {
       err(DAILY_FACTS.file, `Required column "${c.name}" is missing.`, c.why);
     }
   }
+  // wau is optional, but something must say how many teachers used Edwin.
+  const USAGE = ["wau", "cumulative_logins", "new_logins", "active_ytd", "new_active"];
+  if (!USAGE.some((c) => headers.includes(c))) {
+    err(
+      DAILY_FACTS.file,
+      "No usage column: needs at least one of " + USAGE.join(", ") + ".",
+      "Without one there is nothing to chart."
+    );
+  }
   if (findings.some((f) => f.severity === "error")) {
     return { findings, usable: false, summary: empty };
   }
@@ -251,7 +280,9 @@ export function buildFileSource(files: InputFiles): ValidationReport {
   // total. The counter restarts with the school year, so its first row is
   // itself a first-week count rather than an unknown.
   const loginsDerived = !headers.includes("new_logins") && headers.includes("cumulative_logins");
-  const inputFacts = loginsDerived ? withNewLogins(rawFacts, weekly) : rawFacts;
+  const activeDerived = !headers.includes("new_active") && headers.includes("active_ytd");
+  let inputFacts = loginsDerived ? withDifference(rawFacts, weekly, "cumulative_logins", "new_logins") : rawFacts;
+  if (activeDerived) inputFacts = withDifference(inputFacts, weekly, "active_ytd", "new_active");
 
   const factRows: Row[] = [];
   for (const r of inputFacts) {
@@ -291,7 +322,8 @@ export function buildFileSource(files: InputFiles): ValidationReport {
     const present =
       headers.includes(c.name) ||
       (c.name === "provisioned" && seatsFromCumulative) ||
-      (c.name === "new_logins" && loginsDerived);
+      (c.name === "new_logins" && loginsDerived) ||
+      (c.name === "new_active" && activeDerived);
     if (present) metricsPresent.push(c.metric);
     else {
       metricsMissing.push(c.metric);
@@ -367,6 +399,8 @@ export function buildFileSource(files: InputFiles): ValidationReport {
     ahaUsers: 0,
     retentionW4: 0,
     newLogins: 0,
+    activeYtd: 0,
+    newActive: 0,
   });
 
   let unknownCells = 0;
@@ -392,7 +426,9 @@ export function buildFileSource(files: InputFiles): ValidationReport {
       assignmentsCreated: numOf(r.assignments_created),
       ahaUsers: numOf(r.aha_users),
       retentionW4: numOf(r.retention_w4),
-      newLogins: numOf(r.new_logins),
+      newLogins: weekCount(r.new_logins),
+      activeYtd: numOf(r.active_ytd),
+      newActive: weekCount(r.new_active),
     };
   }
   if (unknownCells) {
@@ -414,7 +450,9 @@ export function buildFileSource(files: InputFiles): ValidationReport {
 
   const historyDays = span;
   const canAdjust = historyDays >= HISTORY_NEEDED;
-  if (!canAdjust) {
+  if (!canAdjust && files.standalone) {
+    info(DAILY_FACTS.file, files.standalone);
+  } else if (!canAdjust) {
     warn(
       DAILY_FACTS.file,
       `Only ${historyDays} days of history, so there is no prior year to compare against. Seasonal adjustment needs ${HISTORY_NEEDED}.`,
@@ -629,6 +667,8 @@ export function buildFileSource(files: InputFiles): ValidationReport {
       ahaUsers: metricsPresent.includes("ahaUsers"),
       retentionW4: metricsPresent.includes("retentionW4"),
       newLogins: metricsPresent.includes("newLogins"),
+      activeYtd: metricsPresent.includes("activeYtd"),
+      newActive: metricsPresent.includes("newActive"),
     },
     reach: hasReach,
     reachIsRecipients,
@@ -640,6 +680,7 @@ export function buildFileSource(files: InputFiles): ValidationReport {
     canAdjust,
     grain,
     seatsLabel: seatsAreStock ? "provisioned seats" : "teachers ever logged in",
+    standalone: files.standalone,
   };
 
   const source: DataSource = {

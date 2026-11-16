@@ -39,7 +39,9 @@ export function sumOn(dateKey: string, metric: SummableMetric, ids: number[]): n
   if (!list) return null;
   let s = 0;
   for (const id of ids) s += list[id][metric];
-  return s;
+  // NaN marks a week the source has no figure for (see DailyRow.newLogins);
+  // it must read as a missing day, never reach a chart or a mean.
+  return Number.isNaN(s) ? null : s;
 }
 
 export const mean = (a: number[]): number =>

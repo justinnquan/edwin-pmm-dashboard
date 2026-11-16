@@ -10,8 +10,9 @@
 =========================================================================== */
 import { create } from "zustand";
 import type { SummableMetric } from "../data/schema";
-import { addDays, fromIso, iso, schoolYearOf, todayIso } from "../lib/dates";
+import { addDays, fromIso, iso, schoolYearBounds, schoolYearOf, todayIso } from "../lib/dates";
 import { availableYears, setEvalDate, yearWindow } from "../analytics/period";
+import { selectFor, src } from "../data/source";
 
 export type View = "Leadership" | "Product Marketing";
 export type Preset = "30" | "90" | "year" | "custom";
@@ -66,6 +67,32 @@ export function datesFor(year: string, preset: Preset): { from: string; to: stri
   return { from: clamp(from, w.min, w.max), to: w.max };
 }
 
+/** Point the data at the selected year's source. Must run before any dates
+    are fitted, since the year's window is measured against that source. */
+function useYearSource(label: string): void {
+  const b = schoolYearBounds(label);
+  selectFor(b.from, b.to);
+}
+
+/** Trend metrics in the order a chart falls back through them when the
+    selected year's source lacks the one chosen. 2026/27 has no weekly
+    actives, so its charts open on active teachers this year instead of an
+    empty line. */
+const METRIC_ORDER: SummableMetric[] = [
+  "wau",
+  "activeYtd",
+  "newLogins",
+  "resourceOpens",
+  "assignmentsCreated",
+  "classesCreated",
+];
+
+export function fitMetric(wanted: SummableMetric): SummableMetric {
+  const has = src().coverage.metrics;
+  if (has[wanted]) return wanted;
+  return METRIC_ORDER.find((m) => has[m]) ?? wanted;
+}
+
 function pickYear(wanted: string | null): string {
   const years = availableYears();
   if (wanted && years.includes(wanted)) return wanted;
@@ -75,6 +102,7 @@ function pickYear(wanted: string | null): string {
 
 function initial() {
   const schoolYear = pickYear(read(YEAR_KEY));
+  useYearSource(schoolYear);
   const stored = read(PRESET_KEY) as Preset | null;
   const preset: Preset = stored === "30" || stored === "90" ? stored : "year";
   const { from, to } = datesFor(schoolYear, preset);
@@ -86,7 +114,7 @@ export const useFilters = create<FilterState>((set, get) => ({
   view: "Leadership",
   ...initial(),
   win: 7,
-  metric: "wau",
+  metric: fitMetric("wau"),
   province: "All",
   grade: "All",
   subject: "All",
@@ -94,10 +122,11 @@ export const useFilters = create<FilterState>((set, get) => ({
   update: (patch) => set(patch),
   setYear: (label) => {
     const preset = get().preset === "custom" ? "year" : get().preset;
+    useYearSource(label);
     const { from, to } = datesFor(label, preset);
     write(YEAR_KEY, label);
     setEvalDate(fromIso(to));
-    set({ schoolYear: label, preset, from, to });
+    set({ schoolYear: label, preset, from, to, metric: fitMetric(get().metric) });
   },
   setDates: (preset, range) => {
     const { schoolYear } = get();
@@ -112,9 +141,10 @@ export const useFilters = create<FilterState>((set, get) => ({
   },
   refit: () => {
     const schoolYear = pickYear(get().schoolYear);
+    useYearSource(schoolYear);
     const preset = get().preset === "custom" ? "year" : get().preset;
     const { from, to } = datesFor(schoolYear, preset);
     setEvalDate(fromIso(to));
-    set({ schoolYear, preset, from, to });
+    set({ schoolYear, preset, from, to, metric: fitMetric(get().metric) });
   },
 }));

@@ -5,6 +5,7 @@
    never a leadership headline).
 =========================================================================== */
 import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { src } from "../data/source";
 import { MIN_N } from "../analytics/constants";
 import { pct, pctAbs, int } from "../analytics/format";
@@ -73,8 +74,9 @@ export default function Segments() {
   const opportunities = useMemo(() => opportunityRanking(baseIds), [baseIds]);
   const maxOpp = opportunities.length ? opportunities[0].size : 1;
 
-  // Does any board/account dimension exist in the data? (It does not — surfaced honestly.)
-  const hasBoardData = src().cells.some((c) => "board" in c);
+  // Board figures arrive with the province's weekly report, from 2026/27,
+  // and have a page of their own.
+  const hasBoardData = !!src().boards;
 
   // With one cell every dimension tab shows the same row, and that row is the
   // platform total wearing a segment label. Saying so is more useful than
@@ -230,9 +232,18 @@ export default function Segments() {
             </h2>
             <Chip tone="muted">PMM only</Chip>
           </div>
-          {hasBoardData ? null : (
+          {hasBoardData ? (
             <div className="mt-2 text-sm" style={{ color: T.soft, lineHeight: 1.6, maxWidth: 640 }}>
-              Board-level data is not available in this prototype. Account/board attribution depends on
+              This year's weekly report breaks uptake down by school board.{" "}
+              <Link to="/boards" style={{ color: T.blue, fontWeight: 700 }}>
+                Open Board Uptake
+              </Link>
+              .
+            </div>
+          ) : (
+            <div className="mt-2 text-sm" style={{ color: T.soft, lineHeight: 1.6, maxWidth: 640 }}>
+              Board-level data is not in this source. It comes with the province's weekly report from
+              2026/27 — choose that year to see it. Account/board attribution depends on
               a reliable account dimension, which is partial today and in flux during the
               Salesforce-to-Admin-Console provisioning migration. This view unlocks once board coverage
               is verified — and remains a PMM operating view, never a leadership headline.

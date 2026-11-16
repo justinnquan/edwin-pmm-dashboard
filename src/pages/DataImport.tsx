@@ -17,18 +17,14 @@
 import { useState } from "react";
 import { T, eyebrow } from "../theme/tokens";
 import { Card, Chip, fieldStyle } from "../components/primitives";
-import { useDataSource } from "../state/dataStore";
+import { useDataSource, storedLivePassword } from "../state/dataStore";
 import { TABLES, templateFor, type TableSpec } from "../data/file/schema";
-import {
-  buildFileSource,
-  HISTORY_NEEDED,
-  type ValidationReport,
-  type Severity,
-  type InputFiles,
-} from "../data/file/load";
+import { HISTORY_NEEDED, type Severity, type InputFiles } from "../data/file/load";
+import { buildInput, type LoadReport } from "../data/file/input";
+import { decodeText, eduFromCsvs, eduFromWorkbook } from "../data/file/edu";
 import { DAILY_FACTS, CAMPAIGNS_TABLE, CAMPAIGN_REACH, RELEASES_TABLE } from "../data/file/schema";
 import { saveImport } from "../data/file/persist";
-import { publishLive } from "../data/live";
+import { fetchLiveInput, publishLive } from "../data/live";
 import { fmtShort } from "../lib/dates";
 import { usageFromMarkdown, campaignsFromWorkbook, campaignsFromStackedCsv } from "../data/file/edwin";
 import { int } from "../analytics/format";
@@ -104,8 +100,13 @@ function TableCard({ spec, file, onPick }: { spec: TableSpec; file?: File; onPic
   );
 }
 
-function Report({ report, raw }: { report: ValidationReport; raw: InputFiles | null }) {
-  const s = report.summary;
+function Report({ report, raw }: { report: LoadReport; raw: InputFiles | null }) {
+  // One summary per school year the import holds.
+  const parts = report.parts;
+  const canAdjust = parts.some((p) => p.summary.canAdjust);
+  // A year kept apart on purpose has no baseline by design; only a year that
+  // could have had one earns the warning.
+  const lacking = parts.find((p) => !p.summary.canAdjust && !report.sources.find((x) => x.label === p.label)?.coverage.standalone);
   const preview = useDataSource((x) => x.preview);
   const toLive = useDataSource((x) => x.toLive);
   const [swapped, setSwapped] = useState(false);
@@ -121,58 +122,77 @@ function Report({ report, raw }: { report: ValidationReport; raw: InputFiles | n
           <h2 className="text-lg font-bold" style={{ color: T.ink, lineHeight: "24px" }}>
             Validation report
           </h2>
-          <Chip tone={report.usable ? (s.canAdjust ? "good" : "warn") : "warn"}>
+          <Chip tone={report.usable ? (canAdjust ? "good" : "warn") : "warn"}>
             {!report.usable
               ? "Cannot load"
-              : s.canAdjust
+              : canAdjust
               ? "Ready — seasonal adjustment available"
               : "Loads, but no seasonal baseline"}
           </Chip>
         </div>
 
-        {report.usable && (
-          <div
-            className="mt-4 grid gap-4"
-            style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}
-          >
-            {[
-              ["Rows", int(s.rows)],
-              ["Date range", s.dateFrom && s.dateTo ? `${fmtShort(s.dateFrom)} → ${fmtShort(s.dateTo)}` : "—"],
-              ["History", `${int(s.historyDays)} days`],
-              ["Segments", int(s.cells)],
-              ["Campaigns", int(s.campaigns)],
-              ["Missing days", int(s.missingDates)],
-            ].map(([k, v]) => (
-              <div key={k}>
-                <div className="text-xs uppercase" style={eyebrow}>
-                  {k}
+        {report.usable &&
+          parts.map((p) => (
+            <div key={p.label} className="mt-4">
+              {parts.length > 1 && (
+                <div className="text-sm font-bold" style={{ color: T.navy }}>
+                  {p.year} · its own source
                 </div>
-                <div className="text-lg font-bold" style={{ color: T.ink }}>
-                  {v}
-                </div>
+              )}
+              <div
+                className="mt-1 grid gap-4"
+                style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}
+              >
+                {[
+                  ["Rows", int(p.summary.rows)],
+                  [
+                    "Date range",
+                    p.summary.dateFrom && p.summary.dateTo
+                      ? `${fmtShort(p.summary.dateFrom)} → ${fmtShort(p.summary.dateTo)}`
+                      : "—",
+                  ],
+                  ["History", `${int(p.summary.historyDays)} days`],
+                  ["Segments", int(p.summary.cells)],
+                  ["Campaigns", int(p.summary.campaigns)],
+                  ["Missing days", int(p.summary.missingDates)],
+                ].map(([k, v]) => (
+                  <div key={k}>
+                    <div className="text-xs uppercase" style={eyebrow}>
+                      {k}
+                    </div>
+                    <div className="text-lg font-bold" style={{ color: T.ink }}>
+                      {v}
+                    </div>
+                  </div>
+                ))}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
+        {report.usable && parts.length > 1 && (
+          <p className="mt-3 text-xs" style={{ color: T.soft, lineHeight: 1.6 }}>
+            Each school year is kept as its own source and shown when that year is chosen. They are never
+            joined, so no year is compared against a different population as if it were last year.
+          </p>
         )}
 
-        {report.usable && !s.canAdjust && (
+        {report.usable && !canAdjust && lacking && (
           <div
             className="mt-4 rounded-md px-4 py-3 text-sm"
             style={{ border: "1px solid #F2D79A", background: T.cautionBg, lineHeight: 1.6 }}
           >
             <b style={{ color: T.caution }}>No seasonal baseline.</b> The dashboard compares each period
             against the same calendar window a year earlier, so it needs {HISTORY_NEEDED} days of
-            history and this file has {int(s.historyDays)}. It will load, but every seasonally-adjusted
+            history and {lacking.year} has {int(lacking.summary.historyDays)}. It will load, but every seasonally-adjusted
             figure will report no baseline and you will see raw levels only — which for K-12 data means
             September will look like a triumph and July like a collapse, regardless of what marketing
             did. Getting the full history is the highest-value thing to ask for.
           </div>
         )}
 
-        {report.usable && s.metricsMissing.length > 0 && (
+        {report.usable && report.summary.metricsMissing.length > 0 && (
           <p className="mt-3 text-xs" style={{ color: T.soft, lineHeight: 1.6 }}>
             <b style={{ color: T.ink }}>Metrics unavailable:</b>{" "}
-            {s.metricsMissing
+            {report.summary.metricsMissing
               .map((m) => METRIC_LABEL[m as keyof typeof METRIC_LABEL] ?? m)
               .join(", ")}
             . Views that depend on them will show a not-tracked state rather than a zero.
@@ -213,14 +233,14 @@ function Report({ report, raw }: { report: ValidationReport; raw: InputFiles | n
         </Card>
       )}
 
-      {report.usable && report.source && (
+      {report.usable && report.sources.length > 0 && (
         <Card className="p-6">
           <h3 className="text-base font-bold" style={{ color: T.ink }}>
             Preview in this tab
           </h3>
           <button
             onClick={() => {
-              preview(report.source!);
+              preview(report.sources);
               setSwapped(true);
               if (raw) {
                 const r = saveImport(raw);
@@ -310,17 +330,23 @@ function Report({ report, raw }: { report: ValidationReport; raw: InputFiles | n
   );
 }
 
-/* The two exports Product Marketing already keeps, loaded in the shape they
-   are actually kept in. Re-keying them into CSV every month is a step that
-   would eventually be skipped, and both formats are unambiguous enough to
-   read directly. */
+/* The exports Product Marketing already keeps, loaded in the shape they are
+   actually kept in. Re-keying them into CSV every week is a step that would
+   eventually be skipped, and every format here is unambiguous enough to
+   read directly.
+
+   The weekly report changes every week and the rest rarely does, so any file
+   left unchosen can be kept from what Live already holds: a weekly update is
+   then one file pick, and still goes through the full validation. */
 function EdwinImport({
   onReport,
 }: {
-  onReport: (report: ValidationReport, raw: InputFiles) => void;
+  onReport: (report: LoadReport, raw: InputFiles) => void;
 }) {
   const [usage, setUsage] = useState<File | undefined>();
   const [book, setBook] = useState<File | undefined>();
+  const [weekly, setWeekly] = useState<File[]>([]);
+  const [keepLive, setKeepLive] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -328,7 +354,7 @@ function EdwinImport({
     setBusy(true);
     setError(null);
     try {
-      const parsedUsage = usage ? usageFromMarkdown(await usage.text()) : null;
+      const parsedUsage = usage ? usageFromMarkdown(decodeText(await usage.arrayBuffer())) : null;
       if (usage && !parsedUsage) {
         setError(
           "No weekly table found in that file. It needs a markdown table with a week-start column and a weekly engaged/active teacher column."
@@ -340,7 +366,7 @@ function EdwinImport({
       const parsedCamp = !book
         ? null
         : isCsv
-        ? campaignsFromStackedCsv(await book.text())
+        ? campaignsFromStackedCsv(decodeText(await book.arrayBuffer()))
         : await campaignsFromWorkbook(await book.arrayBuffer());
       if (book && isCsv && !parsedCamp) {
         setError(
@@ -349,16 +375,63 @@ function EdwinImport({
         return;
       }
 
-      const input: InputFiles = {
+      // The weekly report: the workbook, or its tabs saved as CSV.
+      let edu: InputFiles["edu"];
+      if (weekly.length) {
+        const xlsx = weekly.find((f) => /\.xlsx$/i.test(f.name));
+        const found = xlsx
+          ? await eduFromWorkbook(await xlsx.arrayBuffer())
+          : eduFromCsvs(await Promise.all(weekly.map(async (f) => decodeText(await f.arrayBuffer()))));
+        if (!found.files) {
+          setError(
+            "No User Adoption tab found among those files. The weekly report needs tab 2 — the one with Total Teachers Licensed — at least."
+          );
+          return;
+        }
+        edu = found.files;
+      }
+
+      let input: InputFiles = {
         dailyFacts: parsedUsage ? "edwin" : undefined,
         campaigns: parsedCamp ? "edwin" : undefined,
+        edu,
         parsed: {
           facts: parsedUsage?.rows,
           campaigns: parsedCamp?.campaigns,
         },
         label: "Edwin export",
       };
-      onReport(buildFileSource(input), input);
+
+      // Anything not chosen comes from Live, exactly as it was published.
+      const missing = !usage || !book || !weekly.length;
+      if (keepLive && missing) {
+        const pw = storedLivePassword();
+        if (!pw) {
+          setError("Open Live once with its password so its data can fill the files not chosen, or choose every file.");
+          return;
+        }
+        const live = await fetchLiveInput(pw);
+        if (live.kind !== "ready") {
+          setError(`Could not read Live to fill the files not chosen: ${live.message}`);
+          return;
+        }
+        const l = live.input;
+        input = {
+          ...input,
+          dailyFacts: input.dailyFacts ?? l.dailyFacts,
+          campaigns: input.campaigns ?? l.campaigns,
+          reach: l.reach,
+          releases: l.releases,
+          edu: input.edu ?? l.edu,
+          parsed: {
+            facts: parsedUsage ? parsedUsage.rows : l.parsed?.facts,
+            campaigns: parsedCamp ? parsedCamp.campaigns : l.parsed?.campaigns,
+            reach: l.parsed?.reach,
+            releases: l.parsed?.releases,
+          },
+        };
+      }
+      onReport(buildInput(input), input);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not read those files.");
     } finally {
@@ -366,36 +439,51 @@ function EdwinImport({
     }
   };
 
-  const ready = !!usage && !!book;
+  const chosen = !!usage || !!book || weekly.length > 0;
+  const ready = keepLive ? chosen : !!book && (!!usage || weekly.length > 0);
+
+  const slots = [
+    {
+      label: "Weekly report for EDU · 2026/27",
+      hint: "Edwin Weekly Data Update for EDU — the .xlsx, or its tabs saved as .csv (choose them all at once)",
+      accept: ".xlsx,.csv",
+      multiple: true,
+      names: weekly.map((f) => f.name),
+      set: (fs: File[]) => setWeekly(fs),
+    },
+    {
+      label: "Weekly usage rollup · 2025/26",
+      hint: "Edwin Metrics — markdown table with Week Starting and Weekly Engaged Teachers",
+      accept: ".md,.markdown,.txt,.csv",
+      multiple: false,
+      names: usage ? [usage.name] : [],
+      set: (fs: File[]) => setUsage(fs[0]),
+    },
+    {
+      label: "Campaign workbook",
+      hint: "Marketing Communications Metrics — the .xlsx workbook, or the sheet saved as .csv",
+      accept: ".xlsx,.csv",
+      multiple: false,
+      names: book ? [book.name] : [],
+      set: (fs: File[]) => setBook(fs[0]),
+    },
+  ];
 
   return (
     <div>
       <p className="text-sm" style={{ color: T.soft, lineHeight: 1.6 }}>
-        Takes the two files as they are: the weekly usage rollup as a markdown table, and the
-        Pardot / YesWare / in-app workbook as .xlsx or saved as .csv.
+        Takes the files as they are. Each school year becomes its own source: 2025/26 from the usage
+        rollup, 2026/27 from the weekly report for EDU. Campaigns apply to both.
       </p>
 
       <div className="mt-4 flex flex-col gap-3">
-        {[
-          {
-            label: "Weekly usage rollup",
-            hint: "Edwin Metrics — markdown table with Week Starting and Weekly Engaged Teachers",
-            accept: ".md,.markdown,.txt,.csv",
-            file: usage,
-            set: setUsage,
-          },
-          {
-            label: "Campaign workbook",
-            hint: "Marketing Communications Metrics — the .xlsx workbook, or the sheet saved as .csv",
-            accept: ".xlsx,.csv",
-            file: book,
-            set: setBook,
-          },
-        ].map((f) => (
+        {slots.map((f) => (
           <div key={f.label} className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-sm font-semibold" style={{ color: T.ink }}>
-                {f.label} {f.file && <Chip tone="good">{f.file.name}</Chip>}
+              <div className="text-sm font-semibold flex flex-wrap items-center gap-1.5" style={{ color: T.ink }}>
+                {f.label}
+                {f.names.length === 1 && <Chip tone="good">{f.names[0]}</Chip>}
+                {f.names.length > 1 && <Chip tone="good">{f.names.length} files</Chip>}
               </div>
               <div className="text-xs" style={{ color: T.muted }}>
                 {f.hint}
@@ -405,17 +493,29 @@ function EdwinImport({
               className="rounded-md px-3 py-1.5 text-xs font-bold cursor-pointer shrink-0"
               style={{ color: T.surface, background: T.blue }}
             >
-              Choose file
+              Choose file{f.multiple ? "s" : ""}
               <input
                 type="file"
                 accept={f.accept}
+                multiple={f.multiple}
                 className="hidden"
-                onChange={(e) => f.set(e.target.files?.[0])}
+                onChange={(e) => f.set(Array.from(e.target.files ?? []))}
               />
             </label>
           </div>
         ))}
       </div>
+
+      <label className="mt-4 flex items-start gap-2 text-sm" style={{ color: T.ink }}>
+        <input type="checkbox" checked={keepLive} onChange={(e) => setKeepLive(e.target.checked)} className="mt-1" />
+        <span>
+          Keep the rest from Live
+          <span className="block text-xs" style={{ color: T.muted }}>
+            Any file not chosen is taken from what Live holds now, so publishing this week's report keeps
+            2025/26 and the campaigns as they are.
+          </span>
+        </span>
+      </label>
 
       <div className="mt-4 flex items-center gap-3">
         <button
@@ -432,7 +532,7 @@ function EdwinImport({
         </button>
         {!ready && (
           <span className="text-xs" style={{ color: T.muted }}>
-            Both files are needed.
+            {keepLive ? "Choose at least one file." : "Needs the campaign workbook and at least one usage file."}
           </span>
         )}
       </div>
@@ -447,7 +547,7 @@ function EdwinImport({
 
 export default function DataImport() {
   const [files, setFiles] = useState<Record<string, File | undefined>>({});
-  const [report, setReport] = useState<ValidationReport | null>(null);
+  const [report, setReport] = useState<LoadReport | null>(null);
   // Keep the raw text so a successful import can be persisted for the session.
   const [raw, setRaw] = useState<InputFiles | null>(null);
   const [busy, setBusy] = useState(false);
@@ -456,7 +556,7 @@ export default function DataImport() {
   // Remounts the report for each new result, so its Preview / Publish state
   // never carries over from the previous one.
   const [reportKey, setReportKey] = useState(0);
-  const showReport = (r: ValidationReport, input: InputFiles, from: string) => {
+  const showReport = (r: LoadReport, input: InputFiles, from: string) => {
     setReport(r);
     setRaw(input);
     setOrigin(from);
@@ -522,7 +622,7 @@ export default function DataImport() {
 
       <Collapsible
         title="Load your Edwin exports"
-        summary="The weekly usage .md and the campaign .xlsx, exactly as you keep them."
+        summary="This year's weekly report for EDU, the 2025/26 usage .md and the campaign .xlsx, exactly as you keep them."
         badge={<Chip tone="blue">No conversion needed</Chip>}
         defaultOpen
       >
@@ -561,7 +661,7 @@ export default function DataImport() {
               onClick={async () => {
                 setBusy(true);
                 try {
-                  const read = async (f?: File) => (f ? await f.text() : undefined);
+                  const read = async (f?: File) => (f ? decodeText(await f.arrayBuffer()) : undefined);
                   const input: InputFiles = {
                     dailyFacts: await read(files[DAILY_FACTS.file]),
                     campaigns: await read(files[CAMPAIGNS_TABLE.file]),
@@ -569,7 +669,7 @@ export default function DataImport() {
                     releases: await read(files[RELEASES_TABLE.file]),
                     label: "Imported CSV",
                   };
-                  showReport(buildFileSource(input), input, "generic CSV");
+                  showReport(buildInput(input), input, "generic CSV");
                 } finally {
                   setBusy(false);
                 }

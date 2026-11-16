@@ -65,10 +65,10 @@ export const DAILY_FACTS: TableSpec = {
     },
     {
       name: "wau",
-      required: true,
+      required: false,
       kind: "number",
       metric: "wau",
-      why: "Distinct teachers active in a rolling 7 days. The north-star numerator.",
+      why: "Distinct teachers active in a rolling 7 days. The north-star numerator. Optional only because the province's 2026/27 report has no weekly figure; without it the active-teacher rate, adoption and every campaign view that gates on activity are unavailable.",
     },
     {
       name: "resource_opens",
@@ -112,6 +112,20 @@ export const DAILY_FACTS: TableSpec = {
       why: "Distinct teachers logging in for the first time in a rolling 7 days — the line that shows spikes after a send. Derived from cumulative_logins when that is supplied instead.",
     },
     {
+      name: "active_ytd",
+      required: false,
+      kind: "number",
+      metric: "activeYtd",
+      why: "Running total of distinct teachers who have done something beyond logging in so far this school year. Charted, and divided by licensed seats as a year-to-date share — never treated as weekly actives, which it is not. When new_active is absent it is differenced into newly active teachers per week.",
+    },
+    {
+      name: "new_active",
+      required: false,
+      kind: "number",
+      metric: "newActive",
+      why: "Distinct teachers active for the first time this school year in a rolling 7 days. Derived from active_ytd when that is supplied instead.",
+    },
+    {
       name: "retention_w4",
       required: false,
       kind: "rate",
@@ -133,6 +147,8 @@ export const DAILY_FACTS: TableSpec = {
     "486",
     "",
     "42",
+    "",
+    "",
     "0.51",
   ],
 };

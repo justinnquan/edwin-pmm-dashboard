@@ -38,7 +38,8 @@ interface DataState {
   version: number;
   mode: DataMode;
   live: LiveState;
-  swap: (next: DataSource) => void;
+  /** One source, or one per school year. */
+  swap: (next: DataSource | readonly DataSource[]) => void;
   reset: () => void;
   beginLoad: () => void;
   fail: (message: string) => void;
@@ -47,7 +48,7 @@ interface DataState {
   /** Switch to Live. A password, when given, is remembered for next time. */
   toLive: (password?: string) => Promise<void>;
   /** Show an unpublished import in this tab only. */
-  preview: (next: DataSource) => void;
+  preview: (next: DataSource | readonly DataSource[]) => void;
 }
 
 /* Per-browser conveniences only. Storage can be absent or throw (private
@@ -81,6 +82,15 @@ export const storedLivePassword = (): string | null => read(PW_KEY);
 /** Remember a Live password that has just been accepted. */
 export const rememberLivePassword = (pw: string): void => write(PW_KEY, pw);
 
+/* Changing the school year can move the data to that year's own source.
+   When it does, bump the version so every page remounts on the new one. */
+useFilters.subscribe((s, prev) => {
+  if (s.schoolYear === prev.schoolYear) return;
+  const st = useDataSource.getState();
+  if (st.sourceId === src().id) return;
+  useDataSource.setState({ sourceId: src().id, label: src().label, version: st.version + 1 });
+});
+
 /** Guards against a slow Live fetch landing after the reader has moved on. */
 let request = 0;
 
@@ -97,10 +107,11 @@ export const useDataSource = create<DataState>((set, getState) => ({
     // A new source spans different dates; keep the selected year and range
     // inside what it can show.
     useFilters.getState().refit();
+    // The year's source, which refit has just selected.
     set((s) => ({
       status: "ready",
-      sourceId: next.id,
-      label: next.label,
+      sourceId: src().id,
+      label: src().label,
       error: null,
       version: s.version + 1,
     }));
@@ -144,7 +155,7 @@ export const useDataSource = create<DataState>((set, getState) => ({
     if (id !== request) return;
     if (result.kind === "ready") {
       write(PW_KEY, pw);
-      getState().swap(result.source);
+      getState().swap(result.sources);
       set({ live: { status: "ready", publishedAt: result.publishedAt } });
       return;
     }

@@ -11,7 +11,7 @@
    test, and threading a date through every signature would churn dozens of
    call sites. The null test never sets it, so its output is unchanged.
 =========================================================================== */
-import { src } from "../data/source";
+import { src, sources, sourceFor, spanOf } from "../data/source";
 import {
   fromIso,
   iso,
@@ -37,22 +37,24 @@ export function evalDate(): Date {
 
 /** First and last day the active source has actuals for. */
 export function dataSpan(): { from: string; to: string } {
-  const to = iso(src().asOf);
-  const from = iso(new Date(src().asOf.getTime() - (src().coverage.historyDays - 1) * 86400000));
-  return { from, to };
+  return spanOf(src());
 }
 
 /** School years to offer: every year the data touches, plus the current one
     by the calendar — which may have no actuals yet, and still has last year's
     dotted line to show. Newest first. */
 export function availableYears(): string[] {
-  const span = dataSpan();
   const current = schoolYearOf(fromIso(todayIso()));
   const years = new Set<string>([current]);
-  for (let y = schoolYearOf(fromIso(span.from)); ; y = nextYear(y)) {
-    const b = schoolYearBounds(y);
-    if (b.from <= span.to && b.to >= span.from) years.add(y);
-    if (y >= current || b.from > span.to) break;
+  // A publish may hold one source per school year; offer every year any of
+  // them touches.
+  for (const s of sources()) {
+    const span = spanOf(s);
+    for (let y = schoolYearOf(fromIso(span.from)); ; y = nextYear(y)) {
+      const b = schoolYearBounds(y);
+      if (b.from <= span.to && b.to >= span.from) years.add(y);
+      if (y >= current || b.from > span.to) break;
+    }
   }
   return [...years].sort().reverse();
 }
@@ -79,7 +81,9 @@ export interface YearWindow {
     year's data is published. */
 export function yearWindow(label: string): YearWindow {
   const b = schoolYearBounds(label);
-  const span = dataSpan();
+  // Measured against the source that year will show, which need not be the
+  // one active now.
+  const span = spanOf(sourceFor(b.from, b.to));
   const today = todayIso();
   const current = schoolYearOf(fromIso(today)) === label;
   const min = current ? b.from : maxIso(b.from, span.from);

@@ -61,11 +61,14 @@ export function Select({
   value,
   options,
   onChange,
+  labels,
 }: {
   label: string;
   value: string;
   options: string[];
   onChange: (v: string) => void;
+  /** Display text per option, where the value is a key. */
+  labels?: Record<string, string>;
 }) {
   return (
     <label className="flex flex-col gap-1">
@@ -78,7 +81,7 @@ export function Select({
       >
         {options.map((o) => (
           <option key={o} value={o}>
-            {o}
+            {labels?.[o] ?? o}
           </option>
         ))}
       </select>

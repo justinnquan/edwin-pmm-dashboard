@@ -7,7 +7,7 @@ import { useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import { T, num, eyebrow } from "../theme/tokens";
 import { src } from "../data/source";
-import { addDays, fmtRange, fromIso } from "../lib/dates";
+import { addDays, fmtRange, fmtShort, fromIso, iso } from "../lib/dates";
 import { SERIES_LABEL, LAST_YEAR_LABEL, YOY_LAG } from "../analytics/constants";
 import { pct, int } from "../analytics/format";
 import { cellFilter, seriesFor, windowMean, adjustedChange, seatWeightedRate } from "../analytics/kpis";
@@ -15,6 +15,7 @@ import { campaignsBetween, reachedIn, campaignImpact } from "../analytics/attrib
 import { evalDate, hasActualsIn, priorYearOf } from "../analytics/period";
 import { buildInsights } from "../analytics/insights";
 import { seatsOf } from "../analytics/adoption";
+import { boardReport, onboardMarkers, weekAsOf } from "../analytics/boards";
 import { useFilters } from "../state/filterStore";
 import { Card } from "../components/primitives";
 import { EmptyState } from "../components/states";
@@ -53,7 +54,15 @@ export default function ExecutiveOverview() {
 
     const cov = src().coverage;
     const seats = seatsOf(ids);
-    const wauNow = windowMean("wau", ids, now, 7);
+    // A source without weekly actives reads them as zero; a zero here would
+    // print a confident 0% active rate.
+    const wauNow = cov.metrics.wau ? windowMean("wau", ids, now, 7) : null;
+
+    // The province's weekly report has running totals for the school year
+    // instead. They answer "how far has uptake got", not "how active is it".
+    const board = boardReport();
+    const ytd = !cov.metrics.wau && cov.metrics.activeYtd && board ? weekAsOf(board, iso(now)) : null;
+    const events = onboardMarkers(board);
     // Null seats means the source has no licence count, so there is no rate to
     // report. Dividing by whatever else is to hand would produce a confident
     // figure answering a different question.
@@ -90,6 +99,8 @@ export default function ExecutiveOverview() {
 
     const { insights, suppressed } = buildInsights(ids, win);
     return {
+      ytd,
+      events,
       series,
       logins,
       hasActuals,
@@ -123,10 +134,54 @@ export default function ExecutiveOverview() {
   const yearShort = schoolYear.slice(2);
   const empty = (lastYear: string | null = null) =>
     model.hasActuals ? undefined : { title: `No ${yearShort} data yet`, lastYear };
+  const standalone = src().coverage.standalone;
+  const ytd = model.ytd;
+  const share = (v: number | null) => (v == null ? "—" : (v * 100).toFixed(1));
 
   return (
     <div className="flex flex-col gap-6">
       {/* KPI row */}
+      {ytd && (
+        <section
+          className="grid gap-4"
+          style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}
+        >
+          <KpiCard
+            primary
+            label="Active this school year"
+            info={KPI_INFO.activeYtd}
+            value={share(ytd.activeShare)}
+            unit="%"
+            note={`${int(ytd.active)} of ${int(ytd.licensed)} licensed teachers, as of ${fmtShort(ytd.date)}. Running total — not the 50% monthly-active OKR.`}
+          />
+          <KpiCard
+            label="Logged in this school year"
+            info={KPI_INFO.loggedInYtd}
+            value={share(ytd.loggedInShare)}
+            unit="%"
+            note={`${int(ytd.loggedIn)} of ${int(ytd.licensed)} licensed teachers`}
+          />
+          <KpiCard
+            label="New logins this week"
+            info={KPI_INFO.newLogins}
+            value={int(ytd.newLoggedIn)}
+            note={
+              ytd.newLoggedIn == null
+                ? "The report's first week has no figure: its count did not start at zero."
+                : `Week ending ${fmtShort(ytd.date)} · ${int(ytd.newActive)} newly active${
+                    ytd.newFromOnboarding ? ` · ${int(ytd.newFromOnboarding)} from boards switched on that week` : ""
+                  }`
+            }
+          />
+          <KpiCard
+            label="Weekly active teachers"
+            info={KPI_INFO.wau}
+            value="—"
+            note="Not in the 2026/27 report. Its active count is a running total for the year, so no figure says how many teachers were active in any one week."
+          />
+        </section>
+      )}
+      {!ytd && (
       <section
         className="grid gap-4"
         style={{ gridTemplateColumns: "repeat(auto-fit,minmax(200px,1fr))" }}
@@ -196,6 +251,7 @@ export default function ExecutiveOverview() {
           }
         />
       </section>
+      )}
 
       {/* What changed */}
       <section>
@@ -283,6 +339,12 @@ export default function ExecutiveOverview() {
             <span className="flex items-center gap-2">
               <MarkerTriangle color={T.warn} /> Campaign launch — click to open
             </span>
+            {model.events.length > 0 && (
+              <span className="flex items-center gap-2">
+                <span style={{ width: 0, height: 14, borderLeft: `2px dashed ${T.caution}`, display: "inline-block" }} />
+                Board switched on
+              </span>
+            )}
           </div>
 
           <div className="mt-2">
@@ -293,7 +355,9 @@ export default function ExecutiveOverview() {
             )}
             {model.hasActuals && !model.series.some((p) => p.baseline != null) && (
               <p className="mb-2 text-xs" style={{ color: T.muted }}>
-                No {priorYearOf(schoolYear)} data, so there is no dotted line for these dates.
+                {standalone
+                  ? `No dotted line: ${schoolYear} is kept apart from the ${priorYearOf(schoolYear)} pilot, which counted a different, far smaller group of teachers.`
+                  : `No ${priorYearOf(schoolYear)} data, so there is no dotted line for these dates.`}
               </p>
             )}
             <TrendChart
@@ -302,14 +366,16 @@ export default function ExecutiveOverview() {
               logins={model.logins}
               campaigns={model.recent}
               onPick={openCampaign}
+              events={model.events}
             />
           </div>
 
           <p className="mt-3 text-sm" style={{ color: T.muted, lineHeight: 1.6 }}>
             The dotted line is the same week last school year; where both lines exist, the shaded
             band is the gap between them. New logged-in teachers are teachers logging in for the
-            first time that week. Proximity of a marker to a change does not establish that the
-            campaign caused it.
+            first time that week.{model.events.length > 0 &&
+              " Dashed amber lines mark weeks a school board was switched on, when its teachers log in because their board arrived."}{" "}
+            Proximity of a marker to a change does not establish that the campaign caused it.
           </p>
         </Card>
       </section>

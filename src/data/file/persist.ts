@@ -46,7 +46,7 @@ export function readImport(): InputFiles | null {
     const raw = sessionStorage.getItem(KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as InputFiles;
-    return parsed.dailyFacts && parsed.campaigns ? parsed : null;
+    return (parsed.dailyFacts || parsed.edu) && parsed.campaigns ? parsed : null;
   } catch {
     return null;
   }

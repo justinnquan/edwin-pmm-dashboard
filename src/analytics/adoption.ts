@@ -64,7 +64,9 @@ function activeShares(
 ): { seats: number | null; wau: number; wauRate: number | null; monthly: number | null } {
   const seats = seatsOf(ids);
   const wau = windowMean("wau", ids, evalDate(), 7) ?? 0;
-  if (seats == null || seats <= 0) return { seats, wau, wauRate: null, monthly: null };
+  // Without weekly actives there is no rate to model from: a missing column
+  // reads as zero, which would draw every gauge at 0%.
+  if (!has("wau") || seats == null || seats <= 0) return { seats, wau, wauRate: null, monthly: null };
   const wauRate = clamp(wau / seats, 0, 0.95);
   const monthly = clamp(1 - Math.pow(1 - wauRate, 4), 0, 0.98);
   return { seats, wau, wauRate, monthly };

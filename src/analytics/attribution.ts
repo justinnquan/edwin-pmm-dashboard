@@ -64,6 +64,9 @@ export function campaignImpact(
   // MIN_DAILY_ACTIVE is a per-day level, and a rolling 7-day distinct count of
   // the same population is larger, so the floor scales with it.
   const hasDaily = src().coverage.metrics.dailyActive;
+  // With neither daily nor weekly actives there is no volume to gate on, and
+  // a missing column reads as zero. Nothing can be compared, so say so.
+  if (!hasDaily && !src().coverage.metrics.wau) return { state: "no-baseline", n };
   const gateMetric: SummableMetric = hasDaily ? "dailyActive" : "wau";
   const floor = hasDaily ? MIN_DAILY_ACTIVE : MIN_DAILY_ACTIVE * WAU_TO_DAILY;
   const activePre = windowMean(gateMetric, targetIds, addDays(launch, -1), windowDays);

@@ -66,6 +66,8 @@ export function generate(): GeneratedData {
         ahaUsers: Math.min(ahaUsers, wau * 0.92),
         retentionW4: Math.max(0.18, Math.min(0.74, 0.3 + season * 1.15)),
         newLogins: 0, // filled by addNewLogins() below, which draws no random numbers
+        activeYtd: 0, // not modelled; coverage reports it unavailable
+        newActive: 0,
       };
       rows.push(row);
       list.push(row);

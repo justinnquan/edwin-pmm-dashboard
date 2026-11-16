@@ -11,6 +11,9 @@ export interface NavItem {
   subtitle: string;
   phase?: string; // set for sections not yet built
   icon?: IconName; // Phia line icon shown beside the label
+  /** Shown in the Product Marketing view only — an operating view, never a
+      leadership headline. */
+  pmmOnly?: boolean;
 }
 
 export const NAV: NavItem[] = [
@@ -57,6 +60,14 @@ export const NAV: NavItem[] = [
     subtitle: "Where the opportunity is, by province, grade, and subject.",
   },
   {
+    label: "Board Uptake",
+    path: "/boards",
+    icon: "school",
+    pmmOnly: true,
+    title: "Board Uptake",
+    subtitle: "The province's weekly report, board by board — and which weeks were boards being switched on.",
+  },
+  {
     label: "Campaign Calendar",
     path: "/calendar",
     icon: "calendar",
@@ -71,6 +82,10 @@ export const NAV: NavItem[] = [
     subtitle: "Load a real Edwin export and see exactly what it can support.",
   },
 ];
+
+/** The sections to list for a view. */
+export const navForView = (view: string): NavItem[] =>
+  NAV.filter((n) => !n.pmmOnly || view === "Product Marketing");
 
 /** Longest-prefix match so /campaign/:id resolves to the Campaign Impact item. */
 export function navFor(pathname: string): NavItem {

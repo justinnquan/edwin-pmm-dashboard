@@ -44,6 +44,21 @@ export const KPI_INFO = {
     calculation: "Modelled as the reach across four independent weeks: 1 − (1 − weekly-active-rate)^4.",
     limitation: "A modelled estimate from aggregate data; treat the exact percentage as directional.",
   },
+  activeYtd: {
+    definition: "Licensed teachers who have done something in Edwin beyond logging in — opened or shared a curriculum resource — at any point so far this school year.",
+    calculation: "Total Active Teacher Users ÷ Total Teachers Licensed, both from tab 2 of the province's weekly report, on the latest snapshot.",
+    limitation: "A running total: it can only rise, and a teacher active once in September still counts in June. It is not weekly or monthly activity, so it cannot be read against the 50% monthly-active OKR.",
+  },
+  loggedInYtd: {
+    definition: "Licensed teachers who have logged in to Edwin at least once so far this school year.",
+    calculation: "Total Teachers that Logged into Edwin ÷ Total Teachers Licensed, from tab 2 of the province's weekly report.",
+    limitation: "A running total. Nelson's own Teacher Login Rate divides by EFIS classroom teachers instead, so the two rates differ.",
+  },
+  newLogins: {
+    definition: "Teachers who logged in for the first time this school year during the week ending on the latest snapshot.",
+    calculation: "This week's logged-in total less last week's. The first week of the report has no figure, since its count did not start at zero.",
+    limitation: "Includes teachers on boards switched on that week, who log in because their board arrived rather than because of anything marketing sent. Those weeks are marked on the charts.",
+  },
 } satisfies Record<string, KpiInfo>;
 
 export type KpiInfoKey = keyof typeof KPI_INFO;

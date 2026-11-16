@@ -86,20 +86,22 @@ Everything on the dashboard. Thirteen or more months of it makes the seasonal ba
 | `subject` | Text | No | Segment key. See province. |
 | `provisioned` | Integer | No | Teachers holding a licence on that date — a stock, not a running total. The denominator for the north-star rate and the year-over-year rescale. A cumulative 'ever logged in' count is NOT a substitute: it never sheds anyone, so every rate built on it declines regardless of behaviour. Supply that as a cumulative_logins column instead and it will be charted rather than divided by. |
 | `daily_active` | Integer | No | Drives the activity-volume gate that stops low-volume windows being compared. If absent the gate falls back to weekly actives — it is never synthesised from a weekly figure, because dividing a weekly distinct count by seven understates it and repeating it overstates it. |
-| `wau` | Integer | **Yes** | Distinct teachers active in a rolling 7 days. The north-star numerator. |
+| `wau` | Integer | No | Distinct teachers active in a rolling 7 days. The north-star numerator. Optional only because the province's 2026/27 report has no weekly figure; without it the active-teacher rate, adoption and every campaign view that gates on activity are unavailable. |
 | `resource_opens` | Integer | No | The default engagement metric for campaign impact. |
 | `classes_created` | Integer | No | Half of the adoption 'aha'. |
 | `assignments_created` | Integer | No | The other half of the adoption 'aha'. |
 | `aha_users` | Integer | No | Distinct teachers who created a class OR an assignment. Not derivable by adding the two columns above — the same teacher may do both. |
 | `cumulative_logins` | Integer | No | Running total of distinct teachers who have ever logged in. Never used as a denominator, because a figure that never sheds anyone makes every rate built on it fall regardless of behaviour. When new_logins is absent it is differenced into new logins per week. |
 | `new_logins` | Integer | No | Distinct teachers logging in for the first time in a rolling 7 days — the line that shows spikes after a send. Derived from cumulative_logins when that is supplied instead. |
+| `active_ytd` | Integer | No | Running total of distinct teachers who have done something beyond logging in so far this school year. Charted, and divided by licensed seats as a year-to-date share — never treated as weekly actives, which it is not. When new_active is absent it is differenced into newly active teachers per week. |
+| `new_active` | Integer | No | Distinct teachers active for the first time this school year in a rolling 7 days. Derived from active_ytd when that is supplied instead. |
 | `retention_w4` | Decimal 0–1 | No | A rate between 0 and 1, not a count. Share of a start cohort still active four weeks later. |
 
 Example row:
 
 ```csv
-date,province,grade,subject,provisioned,daily_active,wau,resource_opens,classes_created,assignments_created,aha_users,cumulative_logins,new_logins,retention_w4
-2025-09-02,ON,Primary (1–3),Mathematics,2145,912,1404,3388,18,310,486,,42,0.51
+date,province,grade,subject,provisioned,daily_active,wau,resource_opens,classes_created,assignments_created,aha_users,cumulative_logins,new_logins,active_ytd,new_active,retention_w4
+2025-09-02,ON,Primary (1–3),Mathematics,2145,912,1404,3388,18,310,486,,42,,,0.51
 ```
 
 ### `campaigns.csv`

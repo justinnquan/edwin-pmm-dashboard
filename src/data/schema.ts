@@ -24,7 +24,14 @@ export type SummableMetric =
   | "retentionW4"
   /** Teachers logging in for the first time in the trailing 7 days — the
       same rolling-week shape as wau, so the two chart on one timeline. */
-  | "newLogins";
+  | "newLogins"
+  /** Distinct teachers active at any point so far this school year — a
+      running total that only rises. Not a weekly figure, and never one to
+      compare with weekly actives or the monthly-active OKR. */
+  | "activeYtd"
+  /** Teachers active for the first time this school year in the trailing
+      7 days: the week-on-week difference of activeYtd. */
+  | "newActive";
 
 export interface Cell {
   id: number;
@@ -83,7 +90,12 @@ export interface DailyRow {
   assignmentsCreated: number;
   ahaUsers: number;
   retentionW4: number;
+  /** NaN where the source has no figure for the week — the first week of a
+      running total that did not start at zero — so it sums to "no data"
+      rather than a confident zero. Likewise newActive. */
   newLogins: number;
+  activeYtd: number;
+  newActive: number;
 }
 
 export interface SeriesPoint {
@@ -194,6 +206,70 @@ export interface Coverage {
 
   /** How the seat figure should be described wherever it appears. */
   seatsLabel: string;
+
+  /** Set when the source deliberately has no prior year — a new population
+      kept apart from the last one — with the reason. Absent means any
+      missing prior year is simply missing. */
+  standalone?: string;
+}
+
+/* --- Board uptake ---------------------------------------------------------
+   The province's weekly report breaks usage down by school board. It is a
+   different shape from the daily rows — one figure per board per snapshot,
+   all running totals for the school year — so it travels beside them rather
+   than being forced into cells. Plain data only: /analytics derives from it. */
+
+/** One board's figures on one snapshot date. Null where the report has none. */
+export interface BoardFigures {
+  /** Every licensed account on the board, teachers and non-teachers. */
+  boardUsers: number | null;
+  boardActive: number | null;
+  /** Teacher accounts. Does not reconcile with the province's licensed-teacher
+      total, so it is never used as a denominator. */
+  teacherUsers: number | null;
+  /** Teachers who have logged in so far this school year. */
+  teacherLoggedIn: number | null;
+  /** Teachers who have done something beyond logging in, so far this year. */
+  teacherActive: number | null;
+}
+
+export interface BoardRow {
+  name: string;
+  /** As the report writes it, e.g. "Separate English". */
+  classification: string;
+  /** Parallel to `BoardReport.dates`. */
+  figures: (BoardFigures | null)[];
+}
+
+/** Province-wide totals on one snapshot date. */
+export interface ProvinceTotals {
+  boardUsersLicensed: number | null;
+  teachersLicensed: number | null;
+  nonTeachersLicensed: number | null;
+  boardActive: number | null;
+  teachersActive: number | null;
+  nonTeachersActive: number | null;
+  teachersLoggedIn: number | null;
+}
+
+export interface ResourceRow {
+  level: string;
+  course: string;
+  /** True for a level's own total row. */
+  total: boolean;
+  /** Teachers who have opened a resource for this course so far this year,
+      parallel to `BoardReport.dates`. Null where not reported. */
+  values: (number | null)[];
+  /** The report's own reason when a course has no figures. */
+  note?: string;
+}
+
+export interface BoardReport {
+  /** Snapshot ("data as of") dates, ISO, ascending. */
+  dates: string[];
+  totals: ProvinceTotals[];
+  boards: BoardRow[];
+  resources: ResourceRow[];
 }
 
 export interface DataSource {
@@ -224,4 +300,6 @@ export interface DataSource {
   readonly campaigns: readonly PublicCampaign[];
   readonly releases: readonly Release[];
   readonly coverage: Coverage;
+  /** Board-level uptake, where the source carries it. */
+  readonly boards?: BoardReport;
 }

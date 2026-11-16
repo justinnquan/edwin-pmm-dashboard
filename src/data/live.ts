@@ -8,13 +8,15 @@
    behave differently from an import of the same files. Nothing synthetic is
    mixed in: a Live source holds exactly what was published.
 =========================================================================== */
-import { buildFileSource, type InputFiles } from "./file/load";
+import type { InputFiles } from "./file/load";
+import { buildInput } from "./file/input";
 import type { DataSource } from "./schema";
 
-export const LIVE_LABEL = "Edwin 25/26 — live";
+/** Each school year's source is named for its year. */
+export const liveLabel = (year: string): string => `Edwin ${year.slice(2)} — live`;
 
 export type LiveResult =
-  | { kind: "ready"; source: DataSource; publishedAt: string }
+  | { kind: "ready"; sources: DataSource[]; publishedAt: string }
   | { kind: "locked" | "empty" | "unavailable" | "error"; message: string };
 
 async function reason(res: Response, fallback: string): Promise<string> {
@@ -64,10 +66,10 @@ export async function fetchLive(password: string): Promise<LiveResult> {
   const r = await fetchLiveInput(password);
   if (r.kind !== "ready") return r;
   try {
-    const report = buildFileSource({ ...r.input, label: LIVE_LABEL });
-    if (!report.usable || !report.source)
+    const report = buildInput(r.input, liveLabel);
+    if (!report.usable || !report.sources.length)
       return { kind: "error", message: "The published data no longer validates. Re-publish it from Data Import." };
-    return { kind: "ready", source: report.source, publishedAt: r.publishedAt };
+    return { kind: "ready", sources: report.sources, publishedAt: r.publishedAt };
   } catch {
     return { kind: "error", message: "The published data could not be read." };
   }

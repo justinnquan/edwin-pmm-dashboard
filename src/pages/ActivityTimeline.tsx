@@ -23,6 +23,7 @@ import { SERIES_LABEL, LAST_YEAR_LABEL } from "../analytics/constants";
 import { int, pct } from "../analytics/format";
 import { cellFilter, seriesFor } from "../analytics/kpis";
 import { useFilters } from "../state/filterStore";
+import { boardReport, onboardMarkers } from "../analytics/boards";
 import { T, num, eyebrow } from "../theme/tokens";
 import { Card } from "../components/primitives";
 import { typeColor, RELEASE_COLOR, CampaignTypeLegend } from "../components/campaignStyle";
@@ -31,7 +32,9 @@ const LEFT = 52; // must equal each lane's YAxis width
 const RIGHT = 16; // must equal each lane's right margin
 const ALL_TIMELINE_METRICS: SummableMetric[] = [
   "wau",
+  "activeYtd",
   "newLogins",
+  "newActive",
   "resourceOpens",
   "assignmentsCreated",
   "classesCreated",
@@ -84,10 +87,12 @@ function MetricLane({
   metric,
   series,
   showX,
+  events,
 }: {
   metric: SummableMetric;
   series: SeriesPoint[];
   showX: boolean;
+  events: { date: string; label: string }[];
 }) {
   const releaseHits = src().releases.filter((r) => series.some((s) => s.date === r.date));
   return (
@@ -120,6 +125,9 @@ function MetricLane({
           <Tooltip content={<LaneTooltip />} />
           {releaseHits.map((r) => (
             <ReferenceLine key={r.date} x={r.date} stroke={RELEASE_COLOR} strokeDasharray="2 3" />
+          ))}
+          {events.map((e) => (
+            <ReferenceLine key={"ev" + e.date} x={e.date} stroke={T.caution} strokeDasharray="4 3" />
           ))}
           <Line
             type="monotone"
@@ -158,7 +166,9 @@ export default function ActivityTimeline() {
   const span = Math.max(1, toMs - fromMs);
   const fracOf = (dateStr: string): number => (ms(dateStr) - fromMs) / span;
 
-  const [selected, setSelected] = useState<SummableMetric[]>(["wau"]);
+  // Open on the first lane this source can draw: weekly actives where there
+  // are any, otherwise the school-year running total.
+  const [selected, setSelected] = useState<SummableMetric[]>(() => timelineMetrics().slice(0, 1));
   const toggle = (m: SummableMetric) =>
     setSelected((s) => (s.includes(m) ? s.filter((x) => x !== m) : [...s, m]));
 
@@ -173,6 +183,13 @@ export default function ActivityTimeline() {
   );
   const releases = useMemo(
     () => src().releases.filter((r) => ms(r.date) >= fromMs && ms(r.date) <= toMs),
+    [fromMs, toMs]
+  );
+
+  // Boards switched on in these dates. Their logins land the week they come
+  // on and would otherwise sit beside a campaign looking like its result.
+  const onboarding = useMemo(
+    () => onboardMarkers(boardReport()).filter((e) => ms(e.date) >= fromMs && ms(e.date) <= toMs),
     [fromMs, toMs]
   );
 
@@ -250,6 +267,22 @@ export default function ActivityTimeline() {
                 }}
               />
             ))}
+            {onboarding.map((e) => (
+              <span
+                key={"ev" + e.date}
+                title={`${e.label} · week ending ${fmtShort(e.date)}`}
+                className="absolute"
+                style={{
+                  ...insetLeft(fracOf(e.date)),
+                  top: 16,
+                  transform: "translateX(-50%)",
+                  width: 10,
+                  height: 10,
+                  borderRadius: 2,
+                  background: T.caution,
+                }}
+              />
+            ))}
             {/* end date labels */}
             <div className="absolute text-xs" style={{ left: LEFT, top: 30, color: T.muted, ...num }}>
               {fmtShort(series0Date(from))}
@@ -273,6 +306,7 @@ export default function ActivityTimeline() {
                 metric={s.metric}
                 series={s.series}
                 showX={i === seriesByMetric.length - 1}
+                events={onboarding}
               />
             ))
           )}
@@ -289,7 +323,9 @@ export default function ActivityTimeline() {
       <p className="text-sm" style={{ color: T.muted, lineHeight: 1.6 }}>
         Each lane shows the metric (solid) against the same week last school year (dotted). Vertical
         navy lines and diamonds mark product releases. Click a triangle to open that campaign's impact
-        detail. School year, dates and segment come from the global filters.
+        detail.{onboarding.length > 0 &&
+          " Amber squares and dashed amber lines mark weeks school boards were switched on; logins that week are largely the board arriving, not a response to anything marketing sent."}{" "}
+        School year, dates and segment come from the global filters.
       </p>
     </div>
   );

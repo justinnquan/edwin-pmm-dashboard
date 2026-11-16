@@ -5,7 +5,7 @@ lifecycle marketing activity (Pardot emails, in-app notifications, release notes
 behaviour inside Edwin on one timeline, to answer: *are our campaigns moving teachers from
 awareness to activation to engagement to adoption to retention, and where should we act next?*
 
-**Live:** https://edwin-pmm-dashboard.vercel.app · **Version:** 0.4.0 (shown bottom-left of the app)
+**Live:** https://edwin-pmm-dashboard.vercel.app · **Version:** 0.5.0 (shown bottom-left of the app)
 
 ## Status
 
@@ -15,20 +15,22 @@ bottom of the left rail:
 | Mode | What it shows |
 |---|---|
 | **Sample** | Seeded synthetic data. Illustrative only — must not be quoted as Edwin performance. It exercises every view, including the ones real data cannot fill yet. |
-| **Live** | The real 25/26 Edwin exports, and nothing else: the weekly usage rollup (48 weeks, Aug 2025 → Jun 2026) and the Pardot / YesWare campaign sheet (57 campaigns, Sept 2025 → Mar 2026). Password protected. |
+| **Live** | The real Edwin exports, and nothing else, one source per school year. **2025/26:** the weekly usage rollup (48 weeks, Aug 2025 → Jun 2026) and the Pardot / YesWare campaign sheet (57 campaigns). **2026/27:** the province's weekly report for EDU, from October 2026. Password protected. |
 
 On Live, the weekly-active trend, **new logged-in teachers per week** (differenced from the
 cumulative login count), all 57 campaigns with their real channel metrics, campaign drill-downs, the
-timeline and the calendar all work. The **2026/27** school year shows "No 26/27 data yet" with 25/26
-as a dotted line until 26/27 usage is published. Three things do not, and the dashboard says so
-in place rather than showing a zero:
+timeline and the calendar all work. In **2026/27**, from the province's weekly report: the share of
+licensed teachers active and logged in so far this year, new logins and newly active teachers per
+week, and the **Board Uptake** page (Product Marketing view). Its figures are running totals for the
+year, so it has no weekly-active count. The two years are kept apart on purpose — the pilot and the
+province-wide rollout are different populations — so 26/27 has no dotted 25/26 line. Three things do
+not work, and the dashboard says so in place rather than showing a zero:
 
-- **No seasonal adjustment.** One school year means no prior year to compare against (336 days of
-  history; 374 are needed). The method switches on when 26/27 usage arrives and 25/26 becomes the
-  baseline.
-- **No active-teacher rate, OKR gauges or activation funnel.** The export's only denominator is a
-  cumulative ever-logged-in count, which is not a licence count. The loader detects this and refuses
-  to divide by it.
+- **No seasonal adjustment.** Neither year has a comparable prior year: 25/26 is the only year of
+  the pilot, and 26/27 is kept apart from it.
+- **No active-teacher rate, OKR gauges or activation funnel.** 25/26's only denominator is a
+  cumulative ever-logged-in count, which is not a licence count; 26/27 has licensed teachers but no
+  weekly or monthly active count to divide.
 - **No segment views.** The usage export is platform-wide.
 
 `HANDOFF.md` is the full reference for the project as it stands; `HANDOFFV2.md` and `HANDOFFV3.md` record how
@@ -47,7 +49,8 @@ react-day-picker · one Vercel function with Vercel Blob for Live data
   remembered in that browser. Until real data has loaded, Live shows a locked, loading or
   "nothing published" state in place of every page — it never renders the synthetic data underneath.
 - **Updating Live.** **Data Import** (`/data`) has three collapsible routes in: **Load your Edwin
-  exports** (the `.md` rollup plus the campaign sheet as `.xlsx` or saved as `.csv`, as they are kept), **Manual data** (loads what
+  exports** (this year's weekly report for EDU, the 25/26 `.md` rollup and the campaign sheet, as
+  they are kept — with **Keep the rest from Live**, the weekly update is one file pick), **Manual data** (loads what
   Live holds — weekly usage, campaigns, releases — so rows can be changed, added or removed by hand
   without a file), and **Load generic CSV** (the Power BI contract, with templates). Each ends in the
   same validation report, then either:
@@ -81,7 +84,9 @@ Until this is done, Live reports that it is not configured.
   are compared.
 - **The dotted line** on every trend is the same week last school year (364 days back, ±3-day
   smoothed). It is drawn on its own when this year has no data yet, so last year's shape is visible
-  ahead of time. Where no prior year exists (2025/26 on Live) there is no dotted line.
+  ahead of time. Where no prior year exists (2025/26 on Live) there is no dotted line, and none is
+  drawn under 2026/27 either: each school year on Live is its own source, and the 25/26 pilot is not
+  a comparable last year for the province-wide rollout.
 - KPIs report as of the last day of the selected dates. Campaign tables, the calendar and timeline
   markers list only campaigns sent in those dates.
 - Every date carries its year ("Sep 10, 2025"; chart axes "Sep 10 '25").

@@ -3,7 +3,7 @@ import ReactDOM from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { readImport } from "./data/file/persist";
-import { buildFileSource } from "./data/file/load";
+import { buildInput } from "./data/file/input";
 import { useDataSource, storedMode } from "./state/dataStore";
 
 /* Restore an unpublished preview from this tab's session before the first
@@ -18,9 +18,9 @@ let restored = false;
 const stored = readImport();
 if (stored) {
   try {
-    const report = buildFileSource(stored);
-    if (report.usable && report.source) {
-      useDataSource.getState().preview(report.source);
+    const report = buildInput(stored);
+    if (report.usable && report.sources.length) {
+      useDataSource.getState().preview(report.sources);
       restored = true;
     }
   } catch {

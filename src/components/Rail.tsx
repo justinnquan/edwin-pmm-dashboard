@@ -5,12 +5,14 @@
 =========================================================================== */
 import { NavLink } from "react-router-dom";
 import { T, eyebrow } from "../theme/tokens";
-import { NAV } from "./nav";
+import { navForView } from "./nav";
+import { useFilters } from "../state/filterStore";
 import { SourceToggle } from "./SourceToggle";
 import { Icon } from "./Icon";
 import { EdwinLogo } from "./EdwinLogo";
 
 export function Rail() {
+  const view = useFilters((s) => s.view);
   return (
     <nav
       className="hidden lg:flex flex-col shrink-0"
@@ -32,7 +34,7 @@ export function Rail() {
         </div>
       </div>
       <div className="flex flex-col gap-0.5 flex-1 overflow-y-auto">
-        {NAV.map((n) => (
+        {navForView(view).map((n) => (
           <NavLink
             key={n.path}
             to={n.path}

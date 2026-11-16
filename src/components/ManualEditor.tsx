@@ -13,7 +13,8 @@ import { T, num } from "../theme/tokens";
 import { Chip, fieldStyle } from "./primitives";
 import { Icon } from "./Icon";
 import { fetchLiveInput } from "../data/live";
-import { buildFileSource, parseCsv, type InputFiles, type Row, type ValidationReport } from "../data/file/load";
+import { parseCsv, type InputFiles, type Row } from "../data/file/load";
+import { buildInput, type LoadReport } from "../data/file/input";
 import { DAILY_FACTS, CAMPAIGNS_TABLE, RELEASES_TABLE, type ColumnSpec } from "../data/file/schema";
 import { rememberLivePassword, storedLivePassword } from "../state/dataStore";
 import { addDays, fmtShort, fromIso, iso } from "../lib/dates";
@@ -125,7 +126,7 @@ function invalid(table: TableKey, col: string, v: string): boolean {
 const same = (a: Row | undefined, b: Row) =>
   !!a && Object.keys({ ...a, ...b }).every((k) => (a[k] ?? "") === (b[k] ?? ""));
 
-export function ManualEditor({ onReport }: { onReport: (r: ValidationReport, input: InputFiles) => void }) {
+export function ManualEditor({ onReport }: { onReport: (r: LoadReport, input: InputFiles) => void }) {
   const [base, setBase] = useState<InputFiles | null>(null);
   const [draft, setDraft] = useState<Draft | null>(null);
   const [removed, setRemoved] = useState<Record<TableKey, number>>({ facts: 0, campaigns: 0, releases: 0 });
@@ -227,6 +228,9 @@ export function ManualEditor({ onReport }: { onReport: (r: ValidationReport, inp
       campaigns: draft.campaigns.length ? "manual" : undefined,
       releases: draft.releases.length ? "manual" : undefined,
       reach: base?.reach,
+      // The weekly report is not edited here. Carried through as published,
+      // or a hand edit to 2025/26 would publish over 2026/27 and wipe it.
+      edu: base?.edu,
       parsed: {
         facts: strip(draft.facts),
         campaigns: strip(draft.campaigns),
@@ -235,7 +239,7 @@ export function ManualEditor({ onReport }: { onReport: (r: ValidationReport, inp
       },
       label: base?.label ?? "Edwin export",
     };
-    onReport(buildFileSource(input), input);
+    onReport(buildInput(input), input);
   };
 
   // Newest first, so the week or campaign just added sits at the top rather

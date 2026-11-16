@@ -83,7 +83,7 @@ export async function POST(request: Request): Promise<Response> {
   const text = await request.text();
   if (text.length > MAX_BYTES) return json(413, { error: "The export is too large to publish." });
 
-  let input: { dailyFacts?: unknown; campaigns?: unknown; label?: unknown };
+  let input: { dailyFacts?: unknown; edu?: { adoption?: unknown }; campaigns?: unknown; label?: unknown };
   try {
     input = JSON.parse(text);
   } catch {
@@ -91,7 +91,9 @@ export async function POST(request: Request): Promise<Response> {
   }
   // Both tables are required by the loader; refuse anything that could not
   // build a source rather than publishing something Live cannot render.
-  if (!input || typeof input !== "object" || !input.dailyFacts || !input.campaigns) {
+  // Usage may be the 25/26 rollup, the province's weekly report, or both.
+  const usage = !!input && typeof input === "object" && (!!input.dailyFacts || !!input.edu?.adoption);
+  if (!usage || !input.campaigns) {
     return json(400, { error: "The payload needs both usage and campaign data." });
   }
 

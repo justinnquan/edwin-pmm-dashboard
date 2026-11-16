@@ -10,7 +10,7 @@ import { Suspense, useState } from "react";
 import { Outlet, useLocation, NavLink } from "react-router-dom";
 import type { SummableMetric } from "../data/schema";
 import { src } from "../data/source";
-import { MIN_N, MATERIALITY, CONFIDENCE_Z, BASELINE_SMOOTH } from "../analytics/constants";
+import { MIN_N, MATERIALITY, CONFIDENCE_Z, BASELINE_SMOOTH, SERIES_LABEL } from "../analytics/constants";
 import { useDataSource } from "../state/dataStore";
 import { HISTORY_NEEDED } from "../data/file/load";
 import { fmtShort, iso } from "../lib/dates";
@@ -19,7 +19,7 @@ import { useFilters } from "../state/filterStore";
 import { T } from "../theme/tokens";
 import { Rail } from "./Rail";
 import { Select } from "./primitives";
-import { NAV, navFor } from "./nav";
+import { navFor, navForView } from "./nav";
 import { MethodologyModal } from "./MethodologyModal";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { PageLoading } from "./states";
@@ -29,6 +29,17 @@ import { availableYears, yearWindow } from "../analytics/period";
 import { SourceToggle } from "./SourceToggle";
 import { LiveGate } from "./LiveGate";
 import { EdwinLogo } from "./EdwinLogo";
+
+/** Metrics the trend chart can draw, offered only where the source has them. */
+const TREND_METRICS: SummableMetric[] = [
+  "wau",
+  "activeYtd",
+  "newLogins",
+  "newActive",
+  "resourceOpens",
+  "assignmentsCreated",
+  "classesCreated",
+];
 
 /** One entry in the methodology strip: a bold term and its value. */
 const term = { color: T.ink, fontWeight: 700 } as const;
@@ -80,7 +91,7 @@ export function Layout() {
           </div>
           <nav className="flex items-center gap-1 px-4 py-2 overflow-x-auto" aria-label="Sections">
             <SourceToggle compact />
-            {NAV.map((n) => (
+            {navForView(view).map((n) => (
               <NavLink
                 key={n.path}
                 to={n.path}
@@ -192,7 +203,8 @@ export function Layout() {
                 <Select
                   label="Trend metric"
                   value={metric}
-                  options={["wau", "resourceOpens", "assignmentsCreated", "classesCreated"]}
+                  options={TREND_METRICS.filter((m) => source.coverage.metrics[m])}
+                  labels={SERIES_LABEL}
                   onChange={(v) => update({ metric: v as SummableMetric })}
                 />
               )}

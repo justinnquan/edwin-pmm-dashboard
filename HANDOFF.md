@@ -1,8 +1,8 @@
 # Edwin PMM Dashboard — Project Handoff
 
 **Owner:** Justin Quan, Product Marketing Manager, Nelson Education
-**Last updated:** September 24, 2026 · **Version:** 0.4.0
-**Status:** **Live on real Edwin data**, password protected. A Live / Sample toggle switches the whole dashboard between the published 25/26 exports (48 weeks of usage, 57 Pardot / YesWare campaigns) and the seeded synthetic demo. The dashboard is organised by school year; 2026/27 shows "No 26/27 data yet" with 25/26 as a dotted line until this year's usage is published. Seasonal adjustment is still not possible because there is no prior year; see "What the real data can and cannot do".
+**Last updated:** November 16, 2026 · **Version:** 0.5.0
+**Status:** **Live on real Edwin data**, password protected. A Live / Sample toggle switches the whole dashboard between the published exports and the seeded synthetic demo. Live holds **one source per school year**: 2025/26 from the weekly usage rollup (48 weeks) and 57 Pardot / YesWare campaigns, and 2026/27 from the province's weekly report for EDU, with a **Board Uptake** page. The two years are deliberately never joined — see "2026/27: the province's weekly report".
 
 ---
 
@@ -66,6 +66,7 @@ npm run gen:requirements # regenerate docs/DATA-REQUIREMENTS.md from the CSV sch
 | `HANDOFFV2.md` | The record of the 21–22 Sept 2026 session: the statistical fixes going live, the data seam, and the first real-data import. |
 | `HANDOFFV3.md` | The record of the 22–24 Sept 2026 sessions: Live hosting and the toggle, school years and the dotted line, new logins, the date controls, the Data Import rework and manual editor, and the cleaned campaign data. |
 | `HANDOFFV4.md` | The record of the 24 Sept 2026 redesign onto the Phia design system (v0.4.0). Presentation only. |
+| `HANDOFFV5.md` | The record of the 16 Nov 2026 session: the province's weekly report as 2026/27 usage, one source per school year, and Board Uptake (v0.5.0). |
 | `docs/DATA-REQUIREMENTS.md` | Field-by-field ask for the Edwin BI team, tiered into Track A / Track B. **Generated** from `src/data/file/schema.ts`, so it cannot drift from what the app accepts. |
 | `docs/Edwin_PMM_Dashboard_PRD_and_Prototype_Plan.md` | The full 8-phase PRD: critical assessment, requirements, information architecture, KPI framework, data model, mockup spec, build plan, open questions. The design bible. |
 | `docs/PHASE-C_EdwinExecutiveOverview.jsx` | The original Phase C single-file prototype. Superseded, kept for historical reference. |
@@ -149,12 +150,14 @@ Adding a Power BI or API source means writing one more implementation of that in
 | File | Purpose |
 |---|---|
 | `schema.ts` | Typed interfaces, discriminated unions, and the `DataSource` / `PublicCampaign` / `Coverage` contract. `SeriesPoint.value` is nullable so a series can carry last year's value on a day with no actual. |
-| `source.ts` | **The swap point.** `src()` / `setSource()` / `resetSource()`. |
+| `source.ts` | **The swap point.** `src()` / `setSource()` / `resetSource()`. Holds one source per school year when a publish has several; `selectFor()` makes the selected year's active, and `sourceFor()` / `spanOf()` answer for a year without switching. |
 | `synthetic.ts` | Wraps the seeded generator as a `DataSource`. The only module that knows the generator exists. |
 | `live.ts` | Client for `/api/live`: `fetchLiveInput()` (the stored exports, for the manual editor), `fetchLive()` (the same, built into a source) and `publishLive()`. |
 | `target.ts` | Compiles a serializable `TargetSpec` into a cell predicate. Lives apart from `synthetic.ts` to avoid an import cycle. |
 | `file/schema.ts` | **Single source of truth for the CSV contract.** Drives the downloadable templates, the import validator, and the generated requirements doc, so the three cannot disagree. |
 | `file/load.ts` | Rows → `DataSource`, plus the validation report. Derives `new_logins` by differencing `cumulative_logins` when it is not supplied. Async only at the boundary; the source it produces is fully synchronous. |
+| `file/input.ts` | **`buildInput()` — the one road in.** Every import, preview, manual edit and Live fetch goes through it. Builds the usage rollup and the weekly report for EDU into separate sources, one per school year, each through `buildFileSource`, and merges their findings into one report. |
+| `file/edu.ts` | Reads the province's weekly report: tabs recognised by content, dates as "7-Oct-26" or "Data as of …", thousands separators, "n/a" kept as a reason. Produces weekly rows in the CSV contract plus the `BoardReport`. `decodeText()` reads Windows-1252 exports. |
 | `file/persist.ts` | sessionStorage persistence so a Preview survives a page reload. Tab-scoped, cleared on close. |
 | `file/markdown.ts` | Parses Obsidian / GitHub pipe tables, so the usage rollup loads without being re-keyed into CSV. |
 | `file/xlsx.ts` | Reads an Excel workbook with no dependency — an .xlsx is a ZIP of XML and the browser can inflate. Encodes two traps that produce silently wrong data rather than errors: self-closing `<c .../>` cells shift every column left under naive pairing, and `t="s"` cells are shared-string indices. |
@@ -175,6 +178,7 @@ Adding a Power BI or API source means writing one more implementation of that in
 | `insights.ts` | Deterministic insight rules: seasonality guard, campaign-associated changes, segment declines. All gated. |
 | `adoption.ts` | Activation funnel and OKR gauges, modelled from aggregate data. Flagged as modelled. |
 | `segments.ts` | Segment comparison rows and opportunity ranking. Gated, and carries the reason a figure is suppressed. |
+| `boards.ts` | Everything from the weekly report: province weeks, `snapshotRange`, the board table, resource lines, **onboarding detection** (accounts +500 and at least doubled in a week) with chart markers, and the anomaly checks. Takes the report as an argument so the import screen can check one before it is active. |
 | `format.ts` | `pct` (signed, for changes), `pctAbs` (unsigned, for levels and thresholds), `int`. |
 
 **State** (`src/state/`)
@@ -195,7 +199,7 @@ Adding a Power BI or API source means writing one more implementation of that in
 | `DateRangePicker.tsx` | The **Dates** button and popover: presets (Last 30 days, Last 90 days, Whole school year) beside a two-month range calendar that disables every day the dashboard cannot show. One month on narrow screens; keeps itself on screen. |
 | `WindowToggle.tsx` | **Compare before/after** — 1 week · 2 weeks · 30 days — used in the filter bar and on Campaign Impact so the wording cannot drift. |
 | `KpiCard.tsx` | KPI card: value, raw/adjusted pair, note, optional caveat chip, and an empty state ("No 26/27 data yet" with the same week last year). |
-| `TrendChart.tsx` | The Overview trend: the metric (solid) against the same week last school year (dotted), the gap band where both exist, **new logged-in teachers** on a right-hand axis, campaign and release markers. |
+| `TrendChart.tsx` | The Overview trend: the metric (solid) against the same week last school year (dotted), the gap band where both exist, **new logged-in teachers** on a right-hand axis, campaign and release markers, and dashed amber lines for boards switched on. |
 | `InsightStrip.tsx` | "What changed" cards with a suppression count. |
 | `DrillPanel.tsx` | Campaign drill-down opened from a marker. |
 | `ProductImpact.tsx` | Campaign product-impact cards with uncertainty bands. |
@@ -206,7 +210,7 @@ Adding a Power BI or API source means writing one more implementation of that in
 | `MethodologyModal.tsx` | Full methodology explainer. Describes the method actually implemented. |
 | `campaignStyle.tsx` | Campaign type colour mapping and legend. |
 | `Provenance.tsx` | Footer line stating which source the figures come from. |
-| `nav.ts` | Navigation config. |
+| `nav.ts` | Navigation config. `pmmOnly` items (Board Uptake) are listed in the Product Marketing view only. |
 | `primitives.tsx` | Phia Card, badge (Chip), Select, and the shared `fieldStyle` / `sectionTitle`. Tables get Phia styling from the `phia-table` class in `index.css`. |
 | `states.tsx` / `ErrorBoundary.tsx` | Empty, loading, error and insufficient-data states. |
 
@@ -219,8 +223,9 @@ Adding a Power BI or API source means writing one more implementation of that in
 | `ActivityTimeline.tsx` | `/timeline` | Multi-lane timeline (including a new-logins lane) with campaign/release markers and a dotted last-year line per lane. |
 | `AdoptionEngagement.tsx` | `/adoption` | J1–J5 activation funnel, Day-7 and monthly-active OKR gauges, feature adoption bars, compact trends. |
 | `Segments.tsx` | `/segments` | Segment comparison across province/grade/subject, opportunity ranking. PMM view only. Reports plainly when the source carries no segmentation. |
+| `BoardUptake.tsx` | `/boards` | The weekly report board by board: licensed → logged in → active, new logins and newly active per week with the share from boards switched on, a sortable table of every board, resource use by course, and the report's anomalies. PMM view only. |
 | `CampaignCalendar.tsx` | `/calendar` | Month-by-month calendar of the campaigns sent in the selected dates, with a product release overlay. |
-| `DataImport.tsx` | `/data` | **Get data in.** Current source card, then three collapsible routes — **Load your Edwin exports** (open by default; `.md` usage + `.xlsx` or `.csv` campaign sheet), **Manual data**, **Load generic CSV** — each ending in the validation report with **Preview in this tab** and **Publish as Live**. |
+| `DataImport.tsx` | `/data` | **Get data in.** Current source card, then three collapsible routes — **Load your Edwin exports** (open by default; the weekly report for EDU, the 25/26 `.md` usage and the `.xlsx` or `.csv` campaign sheet, with **Keep the rest from Live** for any not chosen), **Manual data**, **Load generic CSV** — each ending in the validation report with **Preview in this tab** and **Publish as Live**. |
 
 **Scripts** (`scripts/`)
 | File | Purpose |
@@ -238,11 +243,11 @@ All three routes are on `/data`, and all three end in the same validation report
 
 | Route | Use it for |
 |---|---|
-| **Load your Edwin exports** | The monthly refresh. The weekly usage `.md` from the Obsidian vault plus the campaign sheet, as the `.xlsx` workbook or saved as `.csv`. |
+| **Load your Edwin exports** | **The weekly refresh**: choose this week's report for EDU (the workbook, or its tabs as CSVs, chosen together) and leave **Keep the rest from Live** ticked, so 25/26 and the campaigns stay as published. Also takes the 25/26 usage `.md` and the campaign sheet when those change. |
 | **Manual data** | Correcting a figure, adding a week, adding a release, removing a campaign — without re-exporting. Loads what Live holds now; changed cells are outlined, new rows tinted, bad values block validation, and changes can be discarded. |
 | **Load generic CSV** | A segmented Power BI export in the column contract, with downloadable templates. |
 
-**Publishing replaces the whole payload; it never appends.** Publishing the same usage file again does not create a second copy — the validation report should show 336 rows (48 weeks × 7 days).
+**Publishing replaces the whole payload; it never appends.** That is why **Keep the rest from Live** exists: without it, publishing only the weekly report would drop 25/26 and the campaigns. The manual editor likewise carries the weekly report through untouched. Publishing the same usage file again does not create a second copy — the validation report should show 336 rows (48 weeks × 7 days).
 
 ---
 
@@ -274,9 +279,17 @@ Worse, the year-over-year rescale multiplies the prior-year baseline by that col
 
 The loader detects the pattern from the data — a series that never falls and grows steeply is a running total — sets `coverage.seatsAreStock = false`, and both the rate and the rescale are refused. The same column is **differenced** into new logins per week instead, which is the figure Leadership watches for spikes after a send. **The fix for the rate is a real licensed-seat count**, which is request #2 in `docs/DATA-REQUIREMENTS.md`.
 
-### When 26/27 usage arrives
+### 2026/27: the province's weekly report
 
-Add this year's weeks to the usage table and publish. 25/26 becomes the prior-year baseline, the solid line fills in beside the dotted one, and once 374 days span both years the seasonal method switches on. That is the single highest-value thing to obtain, alongside 24/25 if it exists.
+26/27 usage arrives as **Edwin Weekly Data Update for EDU**, not as more weeks of the rollup. It is read as it is exported (see `file/edu.ts` and `HANDOFFV5.md`).
+
+**Every usage figure in it is a running total for the school year.** Its active count is teachers active at any time since August, not in a given week, so it is its own metric (`activeYtd`), never `wau`. For 26/27 the dashboard shows the share of licensed teachers active and logged in so far this year, new logins and newly active teachers per week, and the board view. Weekly actives, the active-teacher rate, adoption and the OKR gauges are shown unavailable with that reason.
+
+**It is kept apart from 25/26.** The pilot and the province-wide rollout are different populations, so there is no dotted 25/26 line under 26/27 and no seasonal adjustment against the pilot. That is a decision, not a gap: `coverage.standalone` carries it and the UI says so. For the method to switch on, 26/27 needs a year of its own; 27/28 would be the first year with a comparable prior year.
+
+**The denominator is tab 2's Total Teachers Licensed.** It behaves as a stock, so rates over it are allowed. Tab 1's per-board teacher accounts do not reconcile with it — they sum to far more — so the board table shows active as a share of logged-in teachers, never of licensed.
+
+**Boards switched on mid-year** produce login jumps that are not behaviour. They are detected from the data and marked on every trend.
 
 ---
 
@@ -518,7 +531,9 @@ Browser QA has been done on localhost for every page, on Sample and on the real 
 4. How many months of *consistent* product-event history exist? Is there any 24/25 usage?
 5. Is campaign ops able to reserve a randomised holdout before send?
 ~~6. Can we get the Phia design-token file to theme the dashboard?~~ **Settled:** themed with Phia in v0.4.0.
-7. For how many accounts is board-level data actually populated?
+7. ~~For how many accounts is board-level data actually populated?~~ **Partly settled:** the 26/27 weekly report has every English board; French boards report zero so far.
+7a. Why do tab 1's teacher users sum to far more than tab 2's licensed teachers? Until answered there is no per-board share of licensed teachers.
+7b. Can the weekly report carry a weekly or monthly active count? It would restore the active-teacher rate and OKR gauges for 26/27.
 8. Should in-app notifications return to Live, and from which export?
 
 ~~9. Which behaviour is the adoption "aha"?~~ **Settled:** class created OR assignment created. Implemented and ratified by PMM.

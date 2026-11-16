@@ -28,6 +28,8 @@ export const METRIC_LABEL: Record<Metric, string> = {
 export const SERIES_LABEL: Record<string, string> = {
   ...METRIC_LABEL,
   newLogins: "New logged-in teachers",
+  activeYtd: "Active teachers this school year",
+  newActive: "Newly active teachers",
   dailyActive: "Daily active teachers",
   provisioned: "Provisioned seats",
   retentionW4: "4-week retention",

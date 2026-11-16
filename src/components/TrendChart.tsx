@@ -87,6 +87,7 @@ export function TrendChart({
   logins,
   campaigns,
   onPick,
+  events = [],
 }: {
   series: SeriesPoint[];
   metric: SummableMetric;
@@ -95,6 +96,9 @@ export function TrendChart({
   logins?: SeriesPoint[] | null;
   campaigns: PublicCampaign[];
   onPick: (id: string) => void;
+  /** Dated events that are not campaigns — a board being switched on —
+      marked so a step they cause is not read as a campaign response. */
+  events?: { date: string; label: string }[];
 }) {
   const byDate = useMemo(() => {
     const m = new Map<string, PublicCampaign>();
@@ -123,6 +127,7 @@ export function TrendChart({
   });
 
   const releaseHits = src().releases.filter((r) => series.some((s) => s.date === r.date));
+  const eventHits = events.filter((e) => series.some((s) => s.date === e.date));
 
   return (
     <div style={{ width: "100%", height: 320 }}>
@@ -176,6 +181,17 @@ export function TrendChart({
               stroke={T.navy}
               strokeDasharray="2 3"
               label={{ value: r.name, position: "insideTopRight", fontSize: 10, fill: T.navy }}
+            />
+          ))}
+
+          {eventHits.map((e) => (
+            <ReferenceLine
+              key={"ev" + e.date}
+              yAxisId="main"
+              x={e.date}
+              stroke={T.caution}
+              strokeDasharray="4 3"
+              label={{ value: e.label, position: "insideTopLeft", fontSize: 10, fill: T.caution }}
             />
           ))}
 
