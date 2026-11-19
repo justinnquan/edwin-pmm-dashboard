@@ -199,6 +199,36 @@ Follow HANDOFFV6 "Analytics to write" with the decisions above. In short:
    unchanged. Check the pages in the browser on the fixtures (Data Import → load `scripts/fixtures/*` → Preview).
    Justin reviews Milestone 2 on `npm run dev` with a Preview of his real files before Milestone 3.
 
+## Milestone 2 — built (19 Nov 2026)
+
+Committed on `feat/simplify-v06` after `7910231`. Nothing pushed.
+
+- `src/analytics/impact.ts` — `weeklySource()` (the selected year if it has Power BI, else the newest source that
+  has), `weeklySeries`, `expectation` (the decided denominator rule: Power BI board file in the week, else Ministry
+  tab 2 in the week, one source per verdict, no carry-forward), `confounds`, `sendVerdict`, `sendDetail` (five
+  checks + panel data), `dailyReturn` (CST 1-day rate, classroom-weighted, ±2 weeks), `targetedVsRest`,
+  `courseLift` (needs ≥ 2 prior Ministry weeks, notes when < 3), `weeksAround`, `dripWeekly`, `allSends`,
+  `recentSends`, `funnel` (with shares), `roomToGrow`, `overviewWeeks`, `dataAsOf`. Bands in `constants.ts`.
+- `schoolCalendar.ts` gains **Labour Day (Sep 7)** and `SCHOOL_START_2026_27 = "2026-09-08"`; weeks ending before it
+  are summer and never comparison weeks.
+- `components/HowWeJudge.tsx` (the ⓘ explainer, on Overview "Recent sends", the Campaigns verdict and "How to read
+  this"), `components/impactParts.tsx` (source chips, verdict styles, diverging bar, `NoWeeklyData` empty state).
+  New colour tokens in `theme/tokens.ts` (from the mockup).
+- `pages/Overview.tsx` at `/`, `pages/Campaigns.tsx` at `/campaigns` and `/campaigns/:id`. The old Executive
+  Overview moved to `/executive` ("Executive Overview (old)"); the Layout hides the old filter bar and methodology
+  strip on the two new pages (`weeklyPage`).
+- `parse-test` 115/115: planted scenarios (Above, No clear change, switch-on, too few weeks, PA day, Sep 27 gap,
+  never mixing sources, shared week, principals = check 1 only, boards Up, course Up, email vs median, daily
+  return) plus every page model over the fixture road. typecheck, check:layers, build, export-sample pass;
+  null-test byte-identical to `checkpoint-pre-v06`.
+- Browser (synthetic fixtures + two hand sends via session Preview): both pages render with no console errors;
+  Sample shows "Switch to Live to see this".
+
+Known and left for Justin's review / Milestone 3:
+- With real data, most sends before mid-November read "Can't tell" (Sep weeks have no logged-in count). Expected.
+- "Expected" is drawn as a dashed mark per week only where that week has three clean weeks before it.
+- The Leadership/PMM toggle still shows in the header (Milestone 3 removes it).
+
 ## Open items
 
 - **Ken's tracker share link is in git history.** It was in `HANDOFFV6.md` in commit `d3ad732` (removed from the

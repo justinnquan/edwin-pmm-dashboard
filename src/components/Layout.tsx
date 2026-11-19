@@ -67,7 +67,10 @@ export function Layout() {
   const unsegmented =
     dims.province.length <= 1 && dims.grade.length <= 1 && dims.subject.length <= 1;
   const isPMM = view === "Product Marketing";
-  const showTrendMetric = isPMM && pathname === "/";
+  const showTrendMetric = isPMM && pathname === "/executive";
+  // The v0.6.0 pages read the weekly sources, which the date filters and the
+  // daily-engine methodology strip don't describe; they carry their own.
+  const weeklyPage = pathname === "/" || pathname.startsWith("/campaigns");
   const [methodOpen, setMethodOpen] = useState(false);
 
   return (
@@ -150,7 +153,7 @@ export function Layout() {
           </div>
         </header>
 
-        {!liveWaiting && (
+        {!liveWaiting && !weeklyPage && (
           <>
             {/* Global filters */}
             <div

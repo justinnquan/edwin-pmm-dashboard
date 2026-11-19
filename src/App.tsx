@@ -4,6 +4,8 @@ import { Layout } from "./components/Layout";
 
 /* Route-level code-splitting: each page (and its Recharts usage) loads on
    demand behind the Layout's Suspense fallback, keeping the initial chunk lean. */
+const Overview = lazy(() => import("./pages/Overview"));
+const Campaigns = lazy(() => import("./pages/Campaigns"));
 const ExecutiveOverview = lazy(() => import("./pages/ExecutiveOverview"));
 const MarketingPerformance = lazy(() => import("./pages/MarketingPerformance"));
 const CampaignImpact = lazy(() => import("./pages/CampaignImpact"));
@@ -22,7 +24,11 @@ export default function App() {
     <BrowserRouter>
       <Routes>
         <Route element={<Layout />}>
-          <Route path="/" element={<ExecutiveOverview />} />
+          <Route path="/" element={<Overview />} />
+          <Route path="/campaigns" element={<Campaigns />} />
+          <Route path="/campaigns/:id" element={<Campaigns />} />
+          {/* v0.5.0 pages, kept beside the new ones until Milestone 3 removes them. */}
+          <Route path="/executive" element={<ExecutiveOverview />} />
           <Route path="/marketing" element={<MarketingPerformance />} />
           <Route path="/campaign" element={<CampaignPicker />} />
           <Route path="/campaign/:id" element={<CampaignImpact />} />

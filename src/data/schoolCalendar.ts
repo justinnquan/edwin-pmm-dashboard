@@ -13,7 +13,12 @@
 =========================================================================== */
 import type { CalendarEvent } from "./schema";
 
+/** The first instructional day of 2026/27. Weeks that end before it are
+    summer, never a school week to compare a send with. */
+export const SCHOOL_START_2026_27 = "2026-09-08";
+
 export const ONTARIO_2026_27: readonly CalendarEvent[] = [
+  { date: "2026-09-07", name: "Labour Day", kind: "holiday", from: "fixed" },
   { date: "2026-10-12", name: "Thanksgiving", kind: "holiday", from: "fixed" },
   { date: "2026-10-26", name: "PA day", kind: "pa-day", from: "fixed" },
   { date: "2026-12-21", end: "2027-01-01", name: "Winter break", kind: "break", from: "fixed" },

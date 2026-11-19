@@ -24,6 +24,8 @@ import { fitForPublish, mergeInputs, unionSends } from "../src/data/file/merge";
 import type { InputFiles } from "../src/data/file/load";
 import { schoolCalendar } from "../src/data/schoolCalendar";
 import { nextDue, cardStatus } from "../src/analytics/importChecks";
+import { allSends, dailyReturn, expectation, funnel, overviewWeeks, roomToGrow, sendDetail, sendVerdict, weekOf, weeklySeries, type ImpactData } from "../src/analytics/impact";
+import type { BoardReport, PowerBiWeek, SendRecord } from "../src/data/schema";
 
 const DIR = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures");
 const fx = (n: string) => readFileSync(join(DIR, n), "utf8");
@@ -153,6 +155,19 @@ has("warning", /Stage 2 Email 1 was in the .* export and is missing/, "Check: dr
 has("info", /Example PA day/, "Check: hand-added day off");
 ok(!rep.findings.some((f) => f.severity === "error"), "Check: no blocking errors");
 
+// Milestone 2 over the whole fixture road: every page model builds.
+{
+  const road = rep.sources[rep.sources.length - 1];
+  const fn = funnel(road);
+  ok(fn.classroom != null && fn.loggedIn != null && fn.activeWeek != null, "Overview: funnel from the fixtures");
+  ok(overviewWeeks(road).length > 10, "Overview: weekly bars from the fixtures");
+  ok(roomToGrow(5, road).length > 0, "Overview: room to grow from the fixtures");
+  const all = allSends(road);
+  eq(all.length, 3, "Campaigns: every fixture send listed");
+  ok(all.every((r) => sendDetail(r.send.id, road)?.checks.length === 5), "Campaigns: every send has five checks");
+  if (process.env.SHOW) for (const r of all) console.log(r.send.name, r.send.date, r.verdict.kind, "|", r.verdict.sentence, "|", sendDetail(r.send.id, road)!.checks.map((c) => `${c.key}:${c.ran ? c.result : "-"} ${c.detail}`).join(" / "));
+}
+
 // A file week always beats a hand week for the same week, unless edited.
 const clash = buildInput({ ...weekly, manual: { weeks: [{ week: "2026-11-08", wau: 1 }] } });
 ok(clash.sources.at(-1)?.powerbi?.weeks.find((w) => w.week === "2026-11-08")?.wau !== 1, "File value wins over a hand value");
@@ -196,6 +211,127 @@ eq(cal.filter((e) => e.name === "Thanksgiving").length, 1, "Calendar: a hand dup
 eq(nextDue("2026-11-11T15:00:00Z"), "2026-11-18", "Next due: the Wednesday after");
 eq(cardStatus("2026-11-01", EXPORTED, false), "Due", "Card: more than 7 days old is Due");
 eq(cardStatus(null, EXPORTED, true), "Optional", "Card: nothing loaded on an optional card");
+
+/* --- Milestone 2: did a send move anything? (planted scenarios, no real data) --- */
+{
+  const sundays: string[] = [];
+  for (let d = new Date("2026-08-30T00:00:00Z"); d <= new Date("2026-11-22T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 7))
+    sundays.push(d.toISOString().slice(0, 10));
+  // A steady ~25% of 40,000 logged-in teachers, with a little wobble; the
+  // week of Nov 15 is planted 20% higher. Nov 22 is in progress.
+  const WOBBLE = [0, 100, -100, 50, -50, 80, -80, 30, -30, 60, -60, 40, 0];
+  const wauOf = (w: string, i: number) => (w === "2026-11-15" ? 12000 : 10000 + (WOBBLE[i] ?? 0));
+  const weeks: PowerBiWeek[] = sundays.map((w, i) => ({
+    week: w, wau: wauOf(w, i), activeYtd: 20000 + 1000 * i, complete: w !== "2026-11-22", from: "file",
+  }));
+  const wed = ["2026-10-07", "2026-10-14", "2026-10-21", "2026-10-28", "2026-11-04", "2026-11-11", "2026-11-18"];
+  const fig = (users: number, loggedIn: number, active: number) => ({
+    boardUsers: users, boardActive: active, teacherUsers: users, teacherLoggedIn: loggedIn, teacherActive: active,
+  });
+  const report = (switchOn: boolean): BoardReport => ({
+    dates: wed,
+    totals: wed.map(() => ({
+      boardUsersLicensed: null, teachersLicensed: 60000, nonTeachersLicensed: null, boardActive: null,
+      teachersActive: null, nonTeachersActive: null, teachersLoggedIn: 40000,
+    })),
+    boards: [
+      // Targeted: active grows 400 a week on 4,000 logged in (10 points).
+      { name: "Alpha District School Board", classification: "Public English", figures: wed.map((_, i) => fig(5000, 4000, 1000 + 400 * i)) },
+      // The rest: 100 a week on 4,000 (2.5 points).
+      { name: "Beta Catholic District School Board", classification: "Separate English", figures: wed.map((_, i) => fig(5000, 4000, 1000 + 100 * i)) },
+      // Switched on in the week ending Nov 11 when asked.
+      { name: "Gamma District School Board", classification: "Public English", figures: wed.map((d) => fig(switchOn && d >= "2026-11-11" ? 3000 : 100, 50, 10)) },
+    ],
+    resources: [
+      { level: "EN Elementary", course: "Mathematics", total: false, values: [1000, 1100, 1200, 1300, 1400, 1900, 2000] },
+    ],
+  });
+  const base = (over: Partial<ImpactData> = {}): ImpactData => ({
+    powerbi: { weeks, exportedOn: "2026-11-25", boards: [], subjects: [], manualTotals: [] },
+    boards: report(false),
+    calendar: schoolCalendar(),
+    sends: [],
+    ...over,
+  });
+  const send = (id: string, date: string | undefined, extra: Partial<SendRecord> = {}): SendRecord => ({
+    id, name: id, tool: "Pardot", date, audience: "logged-in", delivered: 50000, opened: 20000, clicked: 2000, extra: {}, from: "hand", ...extra,
+  });
+
+  eq(weekOf("2026-11-17"), "2026-11-15", "Impact: a Tuesday belongs to the Sunday week");
+  const d1 = base();
+  const s1 = weeklySeries(d1);
+  eq(s1.find((p) => p.week === "2026-09-06")?.clean, false, "Impact: Labour Day week isn't a comparison week");
+  eq(s1.find((p) => p.week === "2026-08-30")?.school, false, "Impact: a summer week isn't a school week");
+  eq(s1[1].newActive, 1000, "Impact: first-time teachers = change in active this year");
+
+  const up = sendVerdict(send("up", "2026-11-17"), d1);
+  eq(up.kind, "above", "Impact: a planted +20% share week reads Above");
+  eq(up.exp?.source, "ministry", "Impact: with no Power BI board files, the Ministry count is used");
+  eq(up.exp?.weeks, ["2026-10-18", "2026-11-01", "2026-11-08"], "Impact: the PA-day week (Oct 25) is skipped");
+
+  const flat = sendVerdict(send("flat", "2026-11-10"), d1);
+  eq(flat.kind, "flat", "Impact: a flat week reads No clear change");
+
+  const sw = sendVerdict(send("sw", "2026-11-10"), base({ boards: report(true) }));
+  eq(sw.kind, "cant-tell", "Impact: a board switch-on week reads Can't tell");
+  ok(sw.flags.some((f) => f.includes("switched on")), "Impact: the switch-on is named");
+
+  const early = sendVerdict(send("early", "2026-09-29"), d1);
+  eq(early.kind, "cant-tell", "Impact: fewer than 3 clean prior weeks reads Can't tell");
+  ok(early.sentence.startsWith("Fewer than three"), "Impact: ...and says why");
+
+  const hol = sendVerdict(send("hol", "2026-10-27"), d1);
+  eq(hol.kind, "cant-tell", "Impact: a PA day in the send week reads Can't tell");
+  ok(hol.flags.includes("PA day"), "Impact: ...naming the PA day");
+
+  const gap = sendVerdict(send("gap", "2026-11-03"), d1);
+  eq(gap.kind, "cant-tell", "Impact: a comparison week with no logged-in count (Sep 27) reads Can't tell");
+  ok(gap.sentence.includes("Sep 27"), "Impact: ...naming the week: " + gap.sentence);
+
+  // One source per verdict: a Power BI board file only in the send week must
+  // not be mixed with Ministry counts for the weeks before.
+  const pbiSnap = { asOf: "2026-11-18", boards: [{ name: "Alpha", licensedAdmins: null, elementaryClassrooms: 1, secondaryFte: 0, classroomTeachers: 90000, licensedTeachers: 1, loggedInTeachers: 80000, invitedStudents: null }] };
+  const mixed = base({ powerbi: { ...d1.powerbi!, boards: [pbiSnap] } });
+  eq(expectation("2026-11-15", mixed).source, "ministry", "Impact: never mixes Power BI and Ministry counts in one verdict");
+
+  const shared = base({ sends: [send("a", "2026-11-16"), send("b", "2026-11-18")] });
+  const sv = sendVerdict(shared.sends![0], shared);
+  eq([sv.kind, sv.shared], ["above", ["b"]], "Impact: another send the same week leaves the verdict, shared");
+
+  const pr = base({ sends: [send("pr", "2026-11-17", { audience: "principals", tool: "Yesware" })] });
+  const prd = sendDetail("pr", pr)!;
+  eq(prd.verdict.kind, "not-teachers", "Impact: a principals send isn't judged on teachers");
+  eq(prd.checks.map((c) => c.key === "email" || !c.ran), [true, true, true, true, true], "Impact: a principals send runs check 1 only");
+
+  const tb = base({
+    sends: [send("tb", "2026-11-09", { audience: "chosen-boards", boards: ["Alpha DSB"], featuredCourse: "EN Elementary · Mathematics" })],
+  });
+  const tbd = sendDetail("tb", tb)!;
+  eq(tbd.checks.find((c) => c.key === "boards")?.result, "up", "Impact: chosen boards growing faster than the rest reads Up");
+  eq(tbd.boards?.targeted.n, 1, "Impact: the chosen board is matched by name");
+  eq(tbd.checks.find((c) => c.key === "course")?.result, "up", "Impact: a featured-course jump reads Up");
+  eq(tbd.course?.expected, 100, "Impact: course expected = mean weekly change before");
+  eq(tbd.checks.find((c) => c.key === "daily")?.ran, false, "Impact: no tracker history, daily check not run");
+
+  const em = base({ sends: [send("old", "2026-10-01", { opened: 10000 }), send("new", "2026-11-17", { opened: 25000 })] });
+  eq(sendDetail("new", em)!.checks[0].result, "up", "Impact: open rate above earlier sends' median reads Up");
+  eq(sendDetail("old", em)!.checks[0].ran, false, "Impact: the first send of a tool has nothing to compare with");
+}
+
+{
+  // Check 2: a planted jump in CST's 1-day return rate after a Monday send.
+  const days = ["2026-11-09", "2026-11-10", "2026-11-11", "2026-11-12", "2026-11-13", "2026-11-16", "2026-11-17", "2026-11-18", "2026-11-19", "2026-11-20"];
+  const rows = days.flatMap((date) => [
+    { board: "Alpha", date, classrooms: 100, d1: date >= "2026-11-16" ? 0.13 : 0.1 },
+    { board: "Beta", date, classrooms: 300, d1: date >= "2026-11-16" ? 0.13 : 0.1 },
+  ]);
+  const dd: ImpactData = { calendar: schoolCalendar(), cst: { rows, asOf: "2026-11-20" }, sends: [] };
+  const r = dailyReturn({ id: "x", name: "x", tool: "Pardot", date: "2026-11-16", delivered: 1, extra: {}, from: "hand" }, dd);
+  eq(r.daily?.bars.length, 10, "Daily: five school days either side");
+  ok(r.daily && Math.abs(r.daily.after! - 0.13) < 1e-9 && Math.abs(r.daily.before! - 0.1) < 1e-9, "Daily: weighted return rate before and after");
+  const far = dailyReturn({ id: "y", name: "y", tool: "Pardot", date: "2026-10-01", delivered: 1, extra: {}, from: "hand" }, dd);
+  eq(far.daily, null, "Daily: tracker days weeks away from the send aren't used");
+}
 
 console.log(`parse-test: ${passed} passed, ${failed} failed`);
 if (failed) process.exit(1);

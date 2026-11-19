@@ -18,8 +18,22 @@ export interface NavItem {
 
 export const NAV: NavItem[] = [
   {
-    label: "Executive Overview",
+    label: "Overview",
     path: "/",
+    icon: "dashboard",
+    title: "Overview",
+    subtitle: "Edwin in 2026/27, teachers only, and when marketing sent something.",
+  },
+  {
+    label: "Campaigns",
+    path: "/campaigns",
+    icon: "star",
+    title: "Campaigns",
+    subtitle: "Did this send move anything?",
+  },
+  {
+    label: "Executive Overview (old)",
+    path: "/executive",
     icon: "dashboard",
     title: "Executive Overview",
     subtitle: "How is Edwin doing, and what is marketing contributing?",

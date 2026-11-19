@@ -37,3 +37,33 @@ export const SERIES_LABEL: Record<string, string> = {
 
 /** The dotted line's name wherever it appears. */
 export const LAST_YEAR_LABEL = "Last school year (same week)";
+
+/* --- v0.6.0: did a send move anything? (analytics/impact.ts) ---------------
+   These bands are a judgement, not calibrated. Revisit them once a full term
+   of 2026/27 weeks exists: if most quiet weeks land outside the band it is
+   too tight, if real sends never clear it, too wide. */
+
+/** "No clear change" when the send week's share sits within this fraction of
+    expected… */
+export const NO_CHANGE_MIN = 0.03;
+/** …or within this many standard deviations of the usual week-to-week
+    change in share (over the clean weeks before), whichever is wider. */
+export const NO_CHANGE_K = 1;
+/** Clean weeks the wobble is measured over. */
+export const WOBBLE_WEEKS = 6;
+/** Ordinary school weeks averaged for "expected". */
+export const EXPECTED_WEEKS = 3;
+/** Check 1: an open rate within this fraction of the tool's median is "no change". */
+export const EMAIL_NO_CHANGE = 0.05;
+/** Check 2: a return rate within this fraction of the days before is "no change". */
+export const DAILY_NO_CHANGE = 0.05;
+/** Check 2: school days either side of the send, and the fewest needed each side. */
+export const DAILY_DAYS = 5;
+export const DAILY_MIN_DAYS = 3;
+/** Check 4: targeted boards must beat the rest by at least this many points
+    of logged-in teachers (0.005 = half a point). */
+export const BOARD_GAP_MIN = 0.005;
+/** Check 5: a weekly count within this fraction of expected is "no change". */
+export const COURSE_NO_CHANGE = 0.1;
+/** Weeks of sends the Overview's "Recent sends" covers. */
+export const RECENT_WEEKS = 6;

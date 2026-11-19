@@ -38,6 +38,22 @@ export const T = {
   baseline: "#829394", // neutral-400 — the dotted last-year line
   logins: "#8686FC", // violet-500 — new logged-in teachers, the second trend line
 
+  // v0.6.0 campaign pages (from the simplified mockup)
+  up: "#0B6BAE", // above expected; "came back" bars
+  down: "#A6531A", // below expected, text
+  downBar: "#D9772B", // below expected, bars
+  downBg: "#FBEEE4",
+  amber: "#E9A23B", // can't tell; board switched on
+  vizLight: "#8CC4EA", // first-time teachers
+  vizMid: "#3E95D1",
+  vizPale: "#D6E9F6", // not yet logged in
+  vizMuted: "#BCD3E4", // comparison weeks
+  vizGhost: "#E3EEF6", // week in progress
+  pbiFg: "#4B32B0", // source chip: Power BI
+  pbiBg: "#F1ECFF",
+  cstFg: "#146B37", // source chip: return rate tracker
+  track: "#F6F6F4", // empty bar track
+
   // Elevation (soft grey/blue, low opacity)
   shadowXs: "0 1px 2px rgba(74,74,74,0.08)",
   shadowSm: "0 2px 4px rgba(74,74,74,0.12)",
