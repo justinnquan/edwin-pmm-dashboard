@@ -388,8 +388,15 @@ export default function DataImport() {
             add.cst.push(stamp(text, file.name));
             ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
             break;
-          case "pardot-automation":
           case "pardot-program":
+            lines.push({
+              card: "campaigns",
+              file: file.name,
+              note: "not used — the onboarding drip comes from the Pardot automation report (Name, Sent, Delivered, …, CTR)",
+              ok: false,
+            });
+            break;
+          case "pardot-automation":
             add.drip.push(stamp(text, file.name));
             ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
             break;
@@ -588,7 +595,6 @@ export default function DataImport() {
           {[
             ["Pardot email report", "One send.", "date, lists sent to, delivered, unique opens and clicks, opt-outs", "You add: featured course, if any"],
             ["Pardot automation report", "Every email in a drip, as running totals.", "delivered, opens, clicks per email", "No dates: compared week to week instead"],
-            ["Pardot engagement program report", "The same drip, with unique opens and clicks.", "delivered, unique opens and clicks per email", "No dates: compared week to week instead. Use one drip report each week, not both"],
             ["Yesware sequence step", "One step of a sequence.", "delivered, open rate, replies", "You add: date and who it went to"],
           ].map(([name, what, gives, missing]) => (
             <Card key={name} className="p-4 flex flex-col gap-1.5">

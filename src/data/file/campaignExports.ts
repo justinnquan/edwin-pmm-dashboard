@@ -6,9 +6,11 @@
                         "Total Delivered,…"), not a table
      pardot-automation  a drip: Name, Sent, Delivered, …, CTR — running
                         totals per email, no dates
-     pardot-program     a drip as an engagement-program report: a "Program
-                        Summary" block, then a step table with unique opens
-                        and clicks — also running totals, no dates
+     pardot-program     an engagement-program report ("Program Summary" block,
+                        then a step table). Recognised so Data Import can
+                        refuse it by name: Justin confirmed (19 Nov) the
+                        onboarding drip's source is the automation report,
+                        not this. The parser is kept but unused.
      yesware-step       one sequence step, stacked value-then-label lines,
                         no date and no audience
 

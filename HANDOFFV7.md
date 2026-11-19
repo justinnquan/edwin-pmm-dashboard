@@ -41,6 +41,8 @@ brief for **Milestone 2: the campaign question** (`analytics/impact.ts`, the Cam
 | Sample mode for the new pages | Left to Claude → **an empty state on Sample** ("Switch to Live to see this"), not synthetic data. The fixtures could feed Sample later if the public demo is ever wanted. |
 | 2026/27 calendar dates in HANDOFFV6 | **Confirmed.** Now in `src/data/schoolCalendar.ts`. |
 | Revert point | Tagged `checkpoint-pre-v06`; nothing pushed. |
+| Real one-off sends (Pardot / Yesware) | **Hold off.** Build everything first on synthetic sends; Justin supplies the real send exports once it's built. Don't load his Nov 18 Pardot or Yesware files into anything, and make every page read well with **zero sends** (an empty state, not an error). |
+| Which drip file | **`Onboarding Drip Automation (nov 18).csv`** (Pardot automation report) is the onboarding drip. `Welcome Drip Campaign (26_27).csv` is **not** — Data Import now recognises that engagement-program layout and refuses it by name. |
 
 The mockup's copy says "against the average of the three weeks before" in five places on Overview and Campaigns.
 Reword each to the method above, e.g. *"Share of logged-in teachers active the week of the send, against the three
@@ -58,7 +60,7 @@ school weeks before it (holiday weeks skipped)."*
 - Power BI Active Users' `Total Active Users` (`activeYtd`, teachers active at any time this year) exists for
   **every** week, from the same file as `wau`.
 
-Worked example, the only teacher send so far: Nov 1 (Pardot newsletter, logged-in teachers). Its week is Nov 1–7.
+Worked example, using the one real teacher send seen so far (for illustration only — real sends are on hold): Nov 1 (Pardot newsletter, logged-in teachers). Its week is Nov 1–7.
 Skipping holiday weeks (Oct 25 has the Oct 26 PA day, Oct 11 has Thanksgiving), the three prior weeks are **Oct 18,
 Oct 4 and Sep 27**. With the Ministry denominator Sep 27 has none, so the verdict is "Can't tell"; with Power BI
 snapshots all three are missing.
@@ -193,9 +195,7 @@ Follow HANDOFFV6 "Analytics to write" with the decisions above. In short:
   squash the branch) or get Justin's/Ken's OK; once on GitHub, anyone could open real board data with it.
 - **CST download columns** unconfirmed; tighten `cst.ts` aliases against Ken's first real CSV. Check 2 also needs the
   daily history shape.
-- **Which drip report weekly?** Both the Pardot automation report (HTML opens incl. repeats) and the engagement-program
-  report (`Welcome Drip Campaign (26_27).csv`, unique opens) parse. Mixing them week to week is flagged; ask Justin to
-  pick one (the program report's unique counts are the better rate).
+- **Drip source settled:** the Pardot automation report only (its opens include repeats, labelled as such).
 - **Board name aliases** may need entries once CST names arrive; unmatched names show on Data Import.
 - **Removing a file-imported send** isn't offered (it would return on re-import); hand sends can be removed.
 - Earlier opens, still open: Ministry tab 2 "Total Teachers Licensed" definition; Pardot list → audience for other
