@@ -42,13 +42,14 @@ brief for **Milestone 2: the campaign question** (`analytics/impact.ts`, the Cam
 | 2026/27 calendar dates in HANDOFFV6 | **Confirmed.** Now in `src/data/schoolCalendar.ts`. |
 | Revert point | Tagged `checkpoint-pre-v06`; nothing pushed. |
 | Real one-off sends (Pardot / Yesware) | **Hold off.** Build everything first on synthetic sends; Justin supplies the real send exports once it's built. Don't load his Nov 18 Pardot or Yesware files into anything, and make every page read well with **zero sends** (an empty state, not an error). |
+| Denominator for past weeks | **Option 1:** Power BI board snapshot when one exists for the week, else Ministry tab 2 logged-in; one source per verdict. Full rule below. |
 | Which drip file | **`Onboarding Drip Automation (nov 18).csv`** (Pardot automation report) is the onboarding drip. `Welcome Drip Campaign (26_27).csv` is **not** — Data Import now recognises that engagement-program layout and refuses it by name. |
 
 The mockup's copy says "against the average of the three weeks before" in five places on Overview and Campaigns.
 Reword each to the method above, e.g. *"Share of logged-in teachers active the week of the send, against the three
 school weeks before it (holiday weeks skipped)."*
 
-## ⚠ Decide with Justin before writing `impact.ts`: the share's denominator history
+## The share's denominator history (decided — see rule below)
 
 "Share of logged-in teachers" needs a logged-in count **for every week**, and the data doesn't have one yet:
 
@@ -65,10 +66,20 @@ Skipping holiday weeks (Oct 25 has the Oct 26 PA day, Oct 11 has Thanksgiving), 
 Oct 4 and Sep 27**. With the Ministry denominator Sep 27 has none, so the verdict is "Can't tell"; with Power BI
 snapshots all three are missing.
 
-**Recommendation to put to Justin:** for weeks with no board snapshot, use the Ministry tab 2 logged-in figure
-from the snapshot on or before the week's Saturday, labelled as such. Otherwise switch the share to `wau ÷ activeYtd`
-("share of teachers who've used Edwin this year who used it that week"), which is consistent and complete but isn't
-the wording he agreed to. Ask with AskUserQuestion. Don't choose silently.
+**DECIDED (Justin, 19 Nov): option 1 — fill past weeks from the Ministry report.** Build `impact.ts` to this rule:
+
+1. **Logged-in count for a week (Sun–Sat):** the Power BI board snapshot (`Logged In Teachers` total) exported
+   inside that week, if there is one. Otherwise the Ministry tab 2 `Total Teachers that Logged In` from the Ministry
+   snapshot dated inside that week (its Wednesday). Otherwise none. Never carry a figure forward from an earlier week.
+2. **One source per verdict.** Power BI and Ministry count differently (Saturday vs Wednesday cut-off, different
+   scope), so a send week and its three comparison weeks must all use the same source: Power BI if all four have it,
+   else Ministry if all four have it, else "Can't tell — no logged-in count for <week>". Don't mix them in one ratio.
+3. **Label it.** Each verdict carries its denominator source; the ⓘ explainer and the verdict's tooltip say
+   "logged-in count from Power BI" or "from the Ministry report (counted to Wednesday)".
+4. Consequence to show, not hide: sends with a September comparison week read "Can't tell" (Ministry starts Oct 7).
+
+Justin may also ask the Power BI owner for a back-dated board export or a logged-in-by-week view; if that arrives,
+it slots in as source 1 with no change to the rule. `wau ÷ activeYtd` was considered and **rejected** (wrong wording).
 
 Also confirm: skipping **any** week with a single PA day removes a lot of October. If a send lands in mid-October
 and fewer than three clean weeks remain since the school year began (Sep 8), the verdict is "Can't tell — fewer
