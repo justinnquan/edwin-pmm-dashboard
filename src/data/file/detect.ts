@@ -1,0 +1,59 @@
+/* ===========================================================================
+   /data/file — WHICH FILE IS THIS?
+   Data Import accepts a drop of everything at once and routes each file to
+   its card. Files are recognised by content, never by name: names change
+   week to week, and the Ministry file named "Nov 4" held data to Nov 11.
+=========================================================================== */
+import { classifyEduTab, type EduTab } from "./edu";
+import { detectPowerBi, type PowerBiKind } from "./powerbi";
+import { detectCst } from "./cst";
+import { detectCampaignExport, type CampaignLayout } from "./campaignExports";
+
+export type ImportCard = "ministry" | "powerbi" | "cst" | "campaigns";
+
+export type FileKind =
+  | `edu-${EduTab}`
+  | "edu-workbook"
+  | PowerBiKind
+  | "cst"
+  | CampaignLayout;
+
+export interface Detected {
+  card: ImportCard;
+  kind: FileKind;
+  /** Plain-language name for the file list. */
+  label: string;
+}
+
+const LABEL: Record<FileKind, string> = {
+  "edu-adoption": "Ministry tab 2 · User Adoption",
+  "edu-boards": "Ministry tab 1 · Board Uptake",
+  "edu-courses": "Ministry tab 3 · Course Availability",
+  "edu-resources": "Ministry tab 4 · Resource Usage",
+  "edu-workbook": "Ministry workbook",
+  "pbi-active": "Power BI · Active Users",
+  "pbi-boards": "Power BI · Board Licensing & Login",
+  "pbi-subjects": "Power BI · Subjects & Grade Interactions",
+  "pbi-total": "Power BI · Total Licensing & Login (not used)",
+  cst: "Return rate tracker (CST)",
+  "pardot-email": "Pardot email report",
+  "pardot-automation": "Pardot automation report (drip)",
+  "pardot-program": "Pardot engagement program report (drip)",
+  "yesware-step": "Yesware sequence step",
+};
+
+const make = (card: ImportCard, kind: FileKind): Detected => ({ card, kind, label: LABEL[kind] });
+
+/** Text files only; an .xlsx is the Ministry workbook (`detectWorkbook`). */
+export function detectFile(text: string): Detected | null {
+  const edu = classifyEduTab(text);
+  if (edu) return make("ministry", `edu-${edu}`);
+  const pbi = detectPowerBi(text);
+  if (pbi) return make("powerbi", pbi);
+  const camp = detectCampaignExport(text);
+  if (camp) return make("campaigns", camp);
+  if (detectCst(text)) return make("cst", "cst");
+  return null;
+}
+
+export const workbookDetected: Detected = make("ministry", "edu-workbook");

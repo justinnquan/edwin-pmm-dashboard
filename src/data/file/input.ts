@@ -23,6 +23,9 @@ import { buildFileSource, type InputFiles, type ValidationReport, type Finding }
 import { parseEdu } from "./edu";
 import { DAILY_FACTS } from "./schema";
 import { anomalies } from "../../analytics/boards";
+import { weeklyFindings } from "../../analytics/importChecks";
+import { hasWeekly, parseWeekly } from "./weekly";
+import type { Row } from "./load";
 import { fromIso, schoolYearOf } from "../../lib/dates";
 
 export const EDU_FILE = "Weekly report for EDU";
@@ -64,9 +67,16 @@ export function buildInput(input: InputFiles, labelFor?: (year: string) => strin
     parts.push({ year: yearOf(r), label, summary: r.summary });
   };
 
-  // The rollup, or a generic CSV. Without an EDU report this is the whole
-  // import and behaves exactly as before.
-  if (input.dailyFacts || !input.edu) {
+  // v0.6.0 sources: Power BI, CST, sends, drip, hand entries. Parsed once,
+  // attached to the 2026/27 source below.
+  const weekly = hasWeekly(input) ? parseWeekly(input) : null;
+  const pbiWeeks = weekly?.powerbi?.weeks ?? [];
+  const STANDALONE =
+    "Kept apart from the 2025/26 pilot, which counted a different and far smaller group of teachers, so there is no last-year line or seasonal adjustment for this year. That is by design, not a missing export.";
+
+  // The rollup, or a generic CSV. Without an EDU report or Power BI this is
+  // the whole import and behaves exactly as before.
+  if (input.dailyFacts || (!input.edu && !pbiWeeks.length)) {
     const r = buildFileSource({ ...input, edu: undefined });
     findings.push(...r.findings);
     add(r);
@@ -95,8 +105,8 @@ export function buildInput(input: InputFiles, labelFor?: (year: string) => strin
           releases: input.parsed?.releases,
         },
         label: input.label,
-        standalone:
-          "Kept apart from the 2025/26 pilot, which counted a different and far smaller group of teachers, so there is no last-year line or seasonal adjustment for this year. That is by design, not a missing export.",
+        standalone: STANDALONE,
+        campaignsOptional: true,
       });
       // Campaign and release findings were reported with the first part;
       // only the usage findings are new. Re-filed under the report's name.
@@ -113,12 +123,49 @@ export function buildInput(input: InputFiles, labelFor?: (year: string) => strin
       for (const a of anomalies(parsed.report))
         findings.push({
           severity: a.severity,
-          file: EDU_FILE,
+          // Filed under the name the v0.6.0 Check step lists as its own.
+          file: "Ministry report",
           message: (a.date ? `${a.date}: ` : "") + a.message,
           action: a.severity === "warning" ? "Shown as reported. Worth raising with whoever produces the report." : undefined,
         });
       add(r, { boards: parsed.report });
     }
+  } else if (pbiWeeks.length) {
+    // No Ministry report: 2026/27 is built from Power BI's weekly series
+    // alone, so a source still exists for the year.
+    const facts: Row[] = pbiWeeks.map((w) => ({
+      week_starting: w.week,
+      wau: w.wau == null ? "" : String(w.wau),
+      active_ytd: w.activeYtd == null ? "" : String(w.activeYtd),
+    }));
+    const r = buildFileSource({
+      dailyFacts: "powerbi",
+      campaigns: input.campaigns,
+      parsed: { facts, campaigns: input.parsed?.campaigns },
+      label: input.label,
+      standalone: STANDALONE,
+      campaignsOptional: true,
+    });
+    findings.push(...r.findings.filter((f) => f.file === DAILY_FACTS.file).map((f) => ({ ...f, file: "Power BI" })));
+    add(r);
+  }
+
+  // Attach the v0.6.0 data to the school year it belongs to (the year of
+  // Power BI's newest week, else the newest source).
+  if (weekly && sources.length) {
+    const lastWeek = pbiWeeks[pbiWeeks.length - 1]?.week;
+    const year = lastWeek ? schoolYearOf(fromIso(lastWeek)) : null;
+    let i = year ? parts.findIndex((p) => p.year === year) : -1;
+    if (i < 0) i = sources.length - 1;
+    sources[i] = {
+      ...sources[i],
+      powerbi: weekly.powerbi,
+      cst: weekly.cst,
+      sends: weekly.sends,
+      drip: weekly.drip,
+      calendar: weekly.calendar,
+    };
+    findings.push(...weeklyFindings(weekly, sources[i].boards));
   }
 
   const years = parts.map((p) => p.year);

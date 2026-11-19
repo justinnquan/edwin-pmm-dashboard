@@ -1,0 +1,23 @@
+﻿Example Sequence for Principals
+Automated Email 1
+2%
+Reply Rate
+60%
+Open Rate
+1%
+Click Rate
+8
+Replied
+0
+Scheduled
+400
+Delivered
+0
+Skipped
+Subject
+Example subject for principals
+Email Body
+"Hi {!First Name},"
+
+"This is an example body, with a comma, that must not be stored."
+Example attachment.pdf120.0 KB

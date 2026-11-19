@@ -7,7 +7,8 @@
      1 Board Uptake        per board, per snapshot: users, active, teachers,
                            teachers logged in, teachers active
      2 User Adoption       province totals per snapshot (required)
-     3 Course Availability courses on offer — not usage, so not read
+     3 Course Availability courses on offer per subject (supply, read beside
+                           tab 4 from v0.6.0)
      4 Resource Usage      teachers who opened a resource, per course
 
    Every usage figure in it is a running total for the school year. Nothing
@@ -21,7 +22,7 @@
    the numbers can support stays in ./load.ts and /analytics.
 =========================================================================== */
 import Papa from "papaparse";
-import type { BoardFigures, BoardReport, BoardRow, ProvinceTotals, ResourceRow } from "../schema";
+import type { BoardFigures, BoardReport, BoardRow, CourseRow, ProvinceTotals, ResourceRow } from "../schema";
 import type { Row } from "./load";
 import { parseLooseDate } from "./edwin";
 import { readWorkbook, excelDate } from "./xlsx";
@@ -36,6 +37,8 @@ export interface EduFiles {
   boards?: string;
   /** Tab 4, Resource Usage. */
   resources?: string;
+  /** Tab 3, Course Availability. */
+  courses?: string;
 }
 
 export type EduTab = "adoption" | "boards" | "courses" | "resources";
@@ -64,7 +67,7 @@ export function eduFromCsvs(texts: string[]): { files: EduFiles | null; ignored:
   let ignored = 0;
   for (const t of texts) {
     const tab = classifyEduTab(t);
-    if (tab === "adoption" || tab === "boards" || tab === "resources") out[tab] = t;
+    if (tab) out[tab] = t;
     else ignored++;
   }
   return { files: out.adoption ? (out as EduFiles) : null, ignored };
@@ -234,6 +237,28 @@ function parseResources(text: string, dates: string[]): ResourceRow[] {
   return out;
 }
 
+/** Tab 3. The same "Week of" header as tab 4; weeks pre-laid for the rest
+    of the term are blank and drop out because only tab 2's reported dates
+    are read. */
+function parseCourses(text: string, dates: string[]): CourseRow[] {
+  const g = gridOf(text);
+  const hi = g.findIndex((r) => r.some((c) => /^week of$/i.test(c)));
+  if (hi < 0) return [];
+  const colOf = new Map([...dateColumns(g[hi])].map(([j, d]) => [d, j]));
+  const out: CourseRow[] = [];
+  for (const r of g.slice(hi + 1)) {
+    const [level, course] = r;
+    if (!level || !course || /^level$/i.test(level)) continue;
+    out.push({
+      level,
+      course,
+      total: /^total$/i.test(course),
+      values: dates.map((d) => (colOf.has(d) ? count(r[colOf.get(d)!]) : null)),
+    });
+  }
+  return out;
+}
+
 /* --- The whole report ------------------------------------------------------ */
 
 export interface EduParse {
@@ -251,6 +276,7 @@ export function parseEdu(files: EduFiles): EduParse | null {
     totals,
     boards: files.boards ? parseBoards(files.boards, dates) : [],
     resources: files.resources ? parseResources(files.resources, dates) : [],
+    courses: files.courses ? parseCourses(files.courses, dates) : undefined,
   };
 
   // Each figure is "as of" its date, so it describes the week ending then:

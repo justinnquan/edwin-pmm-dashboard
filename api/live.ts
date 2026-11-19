@@ -83,23 +83,35 @@ export async function POST(request: Request): Promise<Response> {
   const text = await request.text();
   if (text.length > MAX_BYTES) return json(413, { error: "The export is too large to publish." });
 
-  let input: { dailyFacts?: unknown; edu?: { adoption?: unknown }; campaigns?: unknown; label?: unknown };
+  let input: {
+    dailyFacts?: unknown;
+    edu?: { adoption?: unknown };
+    campaigns?: unknown;
+    powerbi?: { active?: unknown };
+    label?: unknown;
+  };
   try {
     input = JSON.parse(text);
   } catch {
     return json(400, { error: "The payload is not valid JSON." });
   }
-  // Both tables are required by the loader; refuse anything that could not
-  // build a source rather than publishing something Live cannot render.
-  // Usage may be the 25/26 rollup, the province's weekly report, or both.
-  const usage = !!input && typeof input === "object" && (!!input.dailyFacts || !!input.edu?.adoption);
-  if (!usage || !input.campaigns) {
-    return json(400, { error: "The payload needs both usage and campaign data." });
+  // Refuse anything that could not build a source rather than publishing
+  // something Live cannot render. Usage may be the 25/26 rollup, the
+  // province's weekly report, Power BI's Active Users, or any mix. Since
+  // v0.6.0 a campaign table is no longer required: 2026/27 has sends instead.
+  const usage =
+    !!input &&
+    typeof input === "object" &&
+    (!!input.dailyFacts || !!input.edu?.adoption || !!input.powerbi?.active);
+  if (!usage) {
+    return json(400, { error: "The payload needs usage data: the 25/26 rollup, the Ministry report or Power BI Active Users." });
   }
 
   const publishedAt = new Date().toISOString();
   try {
-    await put(PATHNAME, JSON.stringify({ publishedAt, input }), {
+    // schema 2 = v0.6.0. Readers accept the old shape too, since every key
+    // added in v0.6.0 is optional.
+    await put(PATHNAME, JSON.stringify({ publishedAt, schema: 2, input }), {
       access: "private",
       allowOverwrite: true,
       addRandomSuffix: false,

@@ -23,6 +23,8 @@ import { YOY_LAG, BASELINE_SMOOTH } from "../../analytics/constants";
 import { daysBetween, fromIso } from "../../lib/dates";
 import { DAILY_FACTS, CAMPAIGNS_TABLE, CAMPAIGN_REACH, RELEASES_TABLE } from "./schema";
 import type { EduFiles } from "./edu";
+import type { ManualInputs, Stamped } from "./weekly";
+import type { SendRecord } from "../schema";
 
 const METRICS: Metric[] = [
   "wau",
@@ -34,7 +36,8 @@ const METRICS: Metric[] = [
 
 /* --- Validation report ----------------------------------------------------- */
 
-export type Severity = "error" | "warning" | "info";
+/** "ok" is a check that passed — shown as "Looks right" on Data Import. */
+export type Severity = "error" | "warning" | "info" | "ok";
 
 export interface Finding {
   severity: Severity;
@@ -124,6 +127,24 @@ export interface InputFiles {
       new population, not a missing export). Replaces the "supply last year"
       warning with the reason, since there is nothing to supply. */
   standalone?: string;
+  /** Stored-shape version. 2 from v0.6.0; absent on older publishes, which
+      still read, because every v0.6.0 key is optional. */
+  schema?: 2;
+  /** Power BI, teachers only. Active Users carries the whole year, so only
+      the newest is kept; board and subject files are snapshots with no date
+      of their own, so every one is kept, stamped with its export date. */
+  powerbi?: { active?: Stamped; boards?: Stamped[]; subjects?: Stamped[] };
+  /** CST tracker downloads, by export date. Capped on publish. */
+  cst?: Stamped[];
+  /** One-off sends, parsed (the user edits them) — from exports and by hand. */
+  sends?: SendRecord[];
+  /** Drip exports (running totals), by export date. */
+  drip?: Stamped[];
+  /** Everything typed in on Data Import. */
+  manual?: ManualInputs;
+  /** Build a source even with no campaign table (2026/27 has sends, not the
+      25/26 campaign sheet). */
+  campaignsOptional?: boolean;
   /** Rows already parsed from a non-CSV source (a markdown table, a workbook).
       Supplying these skips CSV parsing; the column names must still match the
       contract in ./schema.ts, so every validation below applies unchanged. */
@@ -212,7 +233,7 @@ export function buildFileSource(files: InputFiles): ValidationReport {
     err(DAILY_FACTS.file, "Required file is missing.", "Export it and try again — nothing renders without it.");
     return { findings, usable: false, summary: empty };
   }
-  if (!files.campaigns) {
+  if (!files.campaigns && !files.campaignsOptional) {
     err(CAMPAIGNS_TABLE.file, "Required file is missing.", "Export it and try again.");
     return { findings, usable: false, summary: empty };
   }
@@ -471,7 +492,7 @@ export function buildFileSource(files: InputFiles): ValidationReport {
   }
 
   /* --- campaigns ----------------------------------------------------------- */
-  const campRows = files.parsed?.campaigns ?? parseCsv(files.campaigns);
+  const campRows = files.parsed?.campaigns ?? (files.campaigns ? parseCsv(files.campaigns) : []);
   const campaigns: PublicCampaign[] = [];
   for (const r of campRows) {
     if (!ISO_RE.test(r.launch_date ?? "")) {
@@ -523,7 +544,7 @@ export function buildFileSource(files: InputFiles): ValidationReport {
   if (findings.some((f) => f.severity === "error")) {
     return { findings, usable: false, summary: empty };
   }
-  if (!campaigns.length) {
+  if (!campaigns.length && !files.campaignsOptional) {
     err(CAMPAIGNS_TABLE.file, "No valid campaigns parsed.");
     return { findings, usable: false, summary: empty };
   }

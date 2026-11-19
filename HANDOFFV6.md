@@ -291,8 +291,9 @@ Tab 4 counts are running totals → weekly new teachers per course = Δ between 
 
 ### Return rate tracker (CST, Ken) — daily
 
-- Share link: held by Justin, not written here (anyone
-  with the link can open it).
+- Share link: held by Justin, **not written here** — anyone with it can open the tracker, which holds real
+  per-board figures and success-lead names, and this file is committed to a public repo. Data Import keeps it in
+  the browser only (localStorage), never in source.
 - **It can't be fetched by the dashboard.** Tested 19 Nov: a plain GET of the share link returns
   claude.ai's page shell (HTTP 200, ~37 KB HTML); the numbers load afterwards inside a sandboxed
   frame from claude.ai's own storage. There is no public data URL. So: an **Open tracker** button +

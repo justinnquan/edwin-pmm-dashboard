@@ -224,6 +224,13 @@ export function ManualEditor({ onReport }: { onReport: (r: LoadReport, input: In
     if (!draft) return;
     const strip = (list: EditRow[]) => list.map((r) => r.row);
     const input: InputFiles = {
+      // The v0.6.0 sources (Power BI, CST, sends, drip, hand entries) aren't
+      // edited here either; carried through so this route can't drop them.
+      powerbi: base?.powerbi,
+      cst: base?.cst,
+      sends: base?.sends,
+      drip: base?.drip,
+      manual: base?.manual,
       dailyFacts: draft.facts.length ? "manual" : undefined,
       campaigns: draft.campaigns.length ? "manual" : undefined,
       releases: draft.releases.length ? "manual" : undefined,

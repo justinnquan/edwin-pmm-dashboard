@@ -1,0 +1,239 @@
+/* Writes scripts/fixtures/*: synthetic files in the exact layouts of the real
+   exports, with made-up numbers. Re-run with `node scripts/make-fixtures.cjs`.
+   Never put a real figure in here — the repository is public. */
+const fs = require("fs");
+const path = require("path");
+const dir = path.join(__dirname, "fixtures");
+fs.mkdirSync(dir, { recursive: true });
+const W = (n, s) => fs.writeFileSync(path.join(dir, n), s);
+const BOM = "﻿";
+
+// Power BI Active Users: Sunday weeks from Jul 26 2026. The test treats it as
+// exported Wed Nov 18 2026, so the week of Nov 15 is in progress.
+{
+  const rows = [];
+  let ytd = 0;
+  const start = Date.UTC(2026, 6, 26);
+  const wau = [40, 90, 1500, 9000, 7000, 8800, 9200, 9300, 9100, 8000, 8600, 9900, 9400, 9000, 9300, 9500, 3500];
+  wau.forEach((w, i) => {
+    ytd += Math.round(w * 0.35) + (i < 4 ? w : 0);
+    const d = new Date(start + i * 7 * 864e5).toISOString().slice(0, 10);
+    rows.push(`${d} 00:00:00,${ytd},${w}`);
+  });
+  W("pbi-active.csv", BOM + "Week,Total Active Users,Weekly Active Users\n" + rows.join("\n") + "\n");
+}
+
+W(
+  "pbi-boards.csv",
+  BOM +
+    `Board Name,Licensed Admins,Grade 1-8 Classrooms,Secondary Teachers (FTE),Total Classroom Teachers,Licensed Teachers,Logged In Teachers,Login Rate,Invited Students
+Thunder Bay Catholic District School Board,4,300,120,420,900,380,90%,150
+Toronto District School Board,40,9000,4000,13000,30000,11000,85%,4000
+Toronto Catholic District School Board,20,3000,1500,4500,7000,3100,69%,1200
+Algoma District School Board,5,400,200,600,950,510,85%,300
+Waterloo Region District School Board,2,2000,900,2900,30,12,0%,0
+Provincial and Demonstration Schools,1,,,,80,40,,10
+`
+);
+
+W(
+  "pbi-subjects.csv",
+  BOM +
+    `Subject and Grade,Department Subject,Grade,Interactions
+English/Language,English,9,5000
+English/Language,"English: First Nations, Métis, and Inuit Studies",11,1200
+English/Language,Language,3,8000
+Mathematics,Mathematics,6,15000
+Mathematics,Mathematics,Multi,700
+Science,Science and Technology,5,6000
+Social Studies,Social Studies,4,3000
+Other,The Arts,2,400
+`
+);
+
+// Malformed like the real one: an unquoted thousands comma splits the number.
+W("pbi-total.csv", BOM + "Total Classroom Teachers,teachers\n12,345\n");
+
+W(
+  "pardot-email.csv",
+  BOM +
+    `260901 - MKT - Nurt - Teacher - ON - Example September Newsletter,
+View email,
+Report,
+,
+12.34%,
+Delivery Rate,
+Campaign,Example Newsletter - 2025+
+Subject,Example subject line - tips from Edwin!
+Content Type,Marketing Email
+Started At,2026-09-30 6:15
+Created By,Example Person
+Sent To,"Commercial Team Internal , Master Edwin Active Teacher List 26/27"
+Suppressed From,Marketing Email Suppression List 26/27
+Total Sent,"10,500"
+Total Bounced,3 Soft and 12 hard
+Total Delivered,"10,485"
+Total HTML Opens,"3,100"
+Unique HTML Opens,"2,400"
+HTML Open Rate,22.89%
+Total Clicks,410
+Unique Clicks,300
+Total Opt Outs,20
+Prospects on Recipient Lists,"12,000"
+Suppressed Prospects,"1,500"
+`
+);
+
+W(
+  "pardot-email-unknown-list.csv",
+  BOM +
+    `261020 - MKT - Nurt - Teacher - ON - Example Webinar Invite,
+Subject,Join our example webinar
+Started At,2026-10-20 9:00
+Sent To,Example Not Yet Logged In List 26/27
+Total Delivered,"4,000"
+Unique HTML Opens,900
+Unique Clicks,80
+`
+);
+
+const drip = (k, dropStage2) =>
+  BOM +
+  `"Name","Sent","Delivered","Hard Bounces","Soft Bounces","HTML Opens","Total Clicks","CTR"
+"Stage 4 Email 3 - Onboarding Drip 2026",${30 * k},${29 * k},0,1,${12 * k},${2 * k},"5.17%"
+"Stage 1 Email 2 - Onboarding Drip 2026",${700 * k},${690 * k},5,2,${300 * k},${50 * k},"7.84%"
+"Stage 1 Email 3 - Onboarding Drip 2026",${600 * k},${590 * k},4,2,${220 * k},${40 * k},"9.13%"
+` +
+  (dropStage2 ? "" : `"Stage 2 Email 1 - Onboarding Drip 2026",${140 * k},${138 * k},1,1,${60 * k},${10 * k},"8.08%"\n`) +
+  `"Completion Email  - Onboarding Drip 2026",${25 * k},${25 * k},0,0,${12 * k},${5 * k},"22.38%"
+`;
+W("pardot-automation-1.csv", drip(10, false));
+W("pardot-automation-2.csv", drip(12, true));
+
+W(
+  "pardot-program.csv",
+  BOM +
+    `"Program Summary","Total Prospects Started Program","Total Prospects Completed Program","Completed Percentage"
+"Welcome Drip Campaign (26/27)",5000,0,"0.00%"
+,,,
+"Step Type","Step Name","Asset Name","Sent","Skipped","Delivered","Delivery Rate","Unique Opens","Open Rate","Unique Clicks","CTR","Click to Open Rate","Opt-Outs","Opt-Out Rate","Total Bounces","Bounce Rate"
+"Send Email","Send Email (1)","Stage 1 Email 2 - Onboarding Drip 2026",4000,0,3990,"99.75%",1500,"37.59%",200,"5.01%","13.33%",10,"0.25%",10,"0.25%"
+"Send Email","Send Email (2)","Stage 1 Email 3 - Onboarding Drip 2026",3000,0,2990,"99.67%",1000,"33.44%",150,"5.02%","15.00%",5,"0.17%",10,"0.33%"
+"Send Email","Send Email (9)","Stage 1 Email 3 - Onboarding Drip 2026",10,0,10,,2,,1,,,0,,0,
+,,"Summary",7010,0,6990,"99.71%",2502,"35.79%",351,"5.02%","14.03%",15,"0.21%",20,"0.29%"
+`
+);
+
+W(
+  "yesware-step.csv",
+  BOM +
+    `Example Sequence for Principals
+Automated Email 1
+2%
+Reply Rate
+60%
+Open Rate
+1%
+Click Rate
+8
+Replied
+0
+Scheduled
+400
+Delivered
+0
+Skipped
+Subject
+Example subject for principals
+Email Body
+"Hi {!First Name},"
+
+"This is an example body, with a comma, that must not be stored."
+Example attachment.pdf120.0 KB
+`
+);
+
+// Ministry report tabs, as exported (made-up numbers). The Nov 18 column is
+// pre-laid for the rest of term and blank, as in the real report.
+W(
+  "edu-adoption.csv",
+  `Week of,7-Oct-26,14-Oct-26,21-Oct-26,28-Oct-26,4-Nov-26,11-Nov-26,18-Nov-26
+Total Board Users Licensed (#),"200,000"," 201,000 ","202,000","203,000","204,000","205,000",
+Total Teachers Licensed (#),"60,000"," 60,500 ","61,000","61,500","62,000","62,500",
+Total Non-Teacher Users Licensed (#),"140,000","140,500","141,000","141,500","142,000","142,500",0
+Total Active Board Users (#),"30,000","32,000","34,000","36,000","38,000","40,000",
+Total Active Teacher Users (#),"25,000","27,000","29,000","31,000","33,000","35,000",
+Total Active Non-Teacher Users (#),"5,000","5,000","5,000","5,000","5,000","5,000",
+Total Teachers that Logged In (#),"40,000","43,000","46,000","49,000","52,000","55,000",
+`
+);
+
+{
+  const blocks = ["October 7, 2026", "October 14, 2026", "October 21, 2026", "October 28, 2026", "November 4, 2026", "November 11, 2026"];
+  const FIELDS = ["Board Users (#)", "Board Active Users (#)", "Teacher Users (#)", "Teacher Users that Logged In (#)", "Teacher Active Users (#)"];
+  let t = ",," + blocks.map((b) => `"Data as of ${b}",,,,`).join(",") + "\n";
+  t += "School Board,Classification," + blocks.map(() => FIELDS.join(",")).join(",") + "\n";
+  const boards = [
+    ["Algoma DSB", "Public English", 900],
+    ["Toronto DSB", "Public English", 30000],
+    ["Toronto CDSB", "Separate English", 7000],
+    ["Thunder Bay CDSB", "Separate English", 900],
+    ["Example Unmatched Board", "Public English", 100],
+  ];
+  for (const [n, c, u] of boards)
+    t +=
+      `${n},${c},` +
+      blocks
+        .map((_, i) => {
+          const f = 0.4 + i * 0.05;
+          return [u * 2, Math.round(u * f * 0.8), u, Math.round(u * f), Math.round(u * f * 0.7)].join(",");
+        })
+        .join(",") +
+      "\n";
+  W("edu-boards.csv", t);
+}
+
+W(
+  "edu-courses.csv",
+  `,Week of,7-Oct-26,14-Oct-26,21-Oct-26,28-Oct-26,4-Nov-26,11-Nov-26,18-Nov-26
+Level,Course,Available Courses,Available Courses,Available Courses,Available Courses,Available Courses,Available Courses,Available Courses
+EN Elementary,Total,40,40,41,41,42,42,0
+EN Elementary,Mathematics,8,8,8,8,8,8,
+EN Elementary,Language,8,8,9,9,10,10,
+EN Secondary,Total,120,120,121,121,122,122,0
+EN Secondary,"First Nations, Métis & Inuit Studies",4,4,4,4,4,4,
+`
+);
+
+W(
+  "edu-resources.csv",
+  `,,Week of,7-Oct-26,14-Oct-26,21-Oct-26,28-Oct-26,4-Nov-26,11-Nov-26,18-Nov-26
+Level,Course,Expected Total of Teachers (EDU),Teachers that accessed,Teachers that accessed,Teachers that accessed,Teachers that accessed,Teachers that accessed,Teachers that accessed,Teachers that accessed
+EN Elementary,Total,,20000,22000,24000,26000,28000,30000,
+EN Elementary,Mathematics,,8000,9000,10000,11500,12500,13500,
+EN Elementary,Language,,7000,7500,8000,8500,9000,9500,
+EN Elementary,Extended French,,n/a - not yet available,,,,,,
+EN Secondary,Total,,5000,5500,6000,6500,7000,7500,
+`
+);
+
+// CST tracker. The download's real columns are NOT confirmed: these follow the
+// tracker's board table, plus one column no alias should match.
+W(
+  "cst-latest.csv",
+  `Profile,Board,Lead,Classrooms,Users,1D,5D,10D,20D,Since Aug 1,DAU/MAU,WAU/MAU,Tier,Mystery Column
+Thriving,Algoma DSB,Lead A,600,500,12%,30%,45%,60%,83%,0.15,0.48,T2,x
+Cooling,Toronto DSB,Lead B,13000,9000,8%,22%,35%,50%,69%,0.11,0.40,T1,y
+Building,Toronto CDSB,Lead B,4500,2800,9%,25%,37%,52%,62%,0.12,0.42,T1,z
+`
+);
+{
+  let h = "Date,Board,1D,5D,10D,20D,Since Aug 1\n";
+  for (let d = 2; d <= 13; d++) {
+    const day = `2026-11-${String(d).padStart(2, "0")}`;
+    for (const b of ["Algoma DSB", "Toronto DSB"]) h += `${day},${b},${10 + (d % 3)}%,${25 + (d % 4)}%,40%,55%,${60 + d}%\n`;
+  }
+  W("cst-history.csv", h);
+}
+
+console.log("Wrote", fs.readdirSync(dir).length, "fixtures to", dir);

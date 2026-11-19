@@ -264,12 +264,209 @@ export interface ResourceRow {
   note?: string;
 }
 
+/** Tab 3, Course Availability: courses on offer per subject. Supply, not
+    usage — read beside tab 4 to compare what is offered with what is used. */
+export interface CourseRow {
+  level: string;
+  course: string;
+  total: boolean;
+  /** Parallel to `BoardReport.dates`. */
+  values: (number | null)[];
+}
+
 export interface BoardReport {
   /** Snapshot ("data as of") dates, ISO, ascending. */
   dates: string[];
   totals: ProvinceTotals[];
   boards: BoardRow[];
   resources: ResourceRow[];
+  /** Tab 3, where the report included it. */
+  courses?: CourseRow[];
+}
+
+/* --- v0.6.0: the weekly sources ---------------------------------------------
+   Power BI (teachers only), CST's return-rate tracker, the raw campaign
+   exports, the onboarding drip, and the school calendar. Each is plain,
+   parsed data that travels beside the daily rows; /analytics derives every
+   figure from it. A `from` of "hand" marks a value typed in on Data Import,
+   which is labelled "By hand" wherever it is shown. */
+
+export type Origin = "file" | "hand";
+
+/** Who a send went to. Decides which checks the Campaigns page can run. */
+export type Audience =
+  | "all-classroom"
+  | "logged-in"
+  | "not-logged-in"
+  | "chosen-boards"
+  | "principals"
+  | "board-admins";
+
+export type SendTool = "Pardot" | "Yesware" | "In-app" | "Webinar" | "Other";
+
+/** One one-off send: parsed from an export, or entered by hand. */
+export interface SendRecord {
+  /** Stable across re-imports of the same export, so an edit survives. */
+  id: string;
+  name: string;
+  subject?: string;
+  tool: SendTool;
+  /** ISO date sent. Yesware exports carry none; the user supplies it. */
+  date?: string;
+  audience?: Audience;
+  /** The lists a Pardot send went to, internal lists excluded. */
+  lists?: string[];
+  /** Board names, when `audience` is "chosen-boards". */
+  boards?: string[];
+  /** A Ministry tab 4 course, as "<level> · <course>". */
+  featuredCourse?: string;
+  delivered: number | null;
+  /** Unique opens (Pardot), or open rate × delivered (Yesware). */
+  opened?: number | null;
+  /** Unique clicks. */
+  clicked?: number | null;
+  replied?: number | null;
+  /** Every label/value the export carried, for the expanded row. */
+  extra: Record<string, string>;
+  from: Origin;
+  /** Which export layout it came from, when it came from a file. */
+  layout?: "pardot-email" | "yesware-step";
+}
+
+/** One Power BI week (weeks start Sunday). */
+export interface PowerBiWeek {
+  /** ISO date of the Sunday the week starts. */
+  week: string;
+  /** Teachers active in that week. */
+  wau: number | null;
+  /** Teachers active at any point so far this school year (running total). */
+  activeYtd: number | null;
+  /** False for a week the export was taken partway through. */
+  complete: boolean;
+  from: Origin;
+}
+
+/** One board's row in the Power BI "Board Licensing & Login" export. */
+export interface PbiBoard {
+  name: string;
+  licensedAdmins: number | null;
+  /** Grade 1-8 classrooms. */
+  elementaryClassrooms: number | null;
+  /** Secondary teachers (FTE). */
+  secondaryFte: number | null;
+  /** Elementary classrooms + secondary FTE. Null where the export has none
+      (the Provincial and Demonstration Schools). */
+  classroomTeachers: number | null;
+  licensedTeachers: number | null;
+  loggedInTeachers: number | null;
+  invitedStudents: number | null;
+}
+
+export interface PbiBoardSnapshot {
+  /** The date the export was taken (it carries no date of its own). */
+  asOf: string;
+  boards: PbiBoard[];
+}
+
+export interface SubjectRow {
+  /** "English/Language", "Mathematics", … */
+  subject: string;
+  department: string;
+  /** "1"–"12" or "Multi". */
+  grade: string;
+  interactions: number;
+}
+
+export interface SubjectSnapshot {
+  asOf: string;
+  rows: SubjectRow[];
+}
+
+/** Hand-entered week figures (Data Import → Add by hand). */
+export interface ManualWeek {
+  week: string;
+  wau?: number | null;
+  activeYtd?: number | null;
+  loggedIn?: number | null;
+  classroomTeachers?: number | null;
+  /** Set when the user edited a week a file also has: the hand value then
+      wins. Otherwise a file value always wins for the same week. */
+  override?: boolean;
+}
+
+export interface PowerBiData {
+  /** Every week, oldest first; hand-entered weeks fill gaps a file leaves. */
+  weeks: PowerBiWeek[];
+  /** The date the newest Active Users export was taken. */
+  exportedOn: string | null;
+  /** Every board snapshot loaded, oldest first. */
+  boards: PbiBoardSnapshot[];
+  subjects: SubjectSnapshot[];
+  /** Hand-entered logged-in / classroom-teacher figures, by week. */
+  manualTotals: ManualWeek[];
+}
+
+/** One board on one day, from CST's return-rate tracker. Rates are
+    fractions (0.45), shown as CST reports them and never recomputed. */
+export interface CstBoardDay {
+  board: string;
+  /** ISO date of the tracker export the row comes from. */
+  date: string;
+  classrooms?: number | null;
+  users?: number | null;
+  d1?: number | null;
+  d5?: number | null;
+  d10?: number | null;
+  d20?: number | null;
+  sinceAug1?: number | null;
+  dauMau?: number | null;
+  wauMau?: number | null;
+  profile?: string;
+  lead?: string;
+  tier?: string;
+}
+
+export interface CstData {
+  /** Every row, oldest first. Several dates per board = history. */
+  rows: CstBoardDay[];
+  /** The newest date any row carries. */
+  asOf: string | null;
+}
+
+export interface DripEmail {
+  /** "Stage 2 Email 1", or "Completion". */
+  key: string;
+  stage: string;
+  email: string;
+  name: string;
+  sent: number | null;
+  delivered: number | null;
+  /** HTML opens (automation report: repeat opens included) or unique opens
+      (engagement-program report); see `DripSnapshot.layout`. */
+  opens: number | null;
+  clicks: number | null;
+}
+
+/** One export of the onboarding drip: running totals with no dates, stamped
+    with the date it was exported. */
+export interface DripSnapshot {
+  asOf: string;
+  drip: string;
+  layout: "pardot-automation" | "pardot-program";
+  emails: DripEmail[];
+}
+
+/** A day (or span) with no school, for confound flags. */
+export interface CalendarEvent {
+  /** ISO start date. */
+  date: string;
+  /** ISO end date, inclusive, for a break. */
+  end?: string;
+  name: string;
+  kind: "holiday" | "pa-day" | "break";
+  /** Boards it applies to; absent means every board. */
+  boards?: string[];
+  from: "fixed" | "hand";
 }
 
 export interface DataSource {
@@ -302,4 +499,14 @@ export interface DataSource {
   readonly coverage: Coverage;
   /** Board-level uptake, where the source carries it. */
   readonly boards?: BoardReport;
+
+  /* v0.6.0. Optional, so Sample and 2025/26 carry none of them. */
+  readonly powerbi?: PowerBiData;
+  readonly cst?: CstData;
+  /** One-off sends, newest first. */
+  readonly sends?: readonly SendRecord[];
+  /** Drip snapshots, oldest first. */
+  readonly drip?: readonly DripSnapshot[];
+  /** The fixed school calendar plus anything added by hand. */
+  readonly calendar?: readonly CalendarEvent[];
 }

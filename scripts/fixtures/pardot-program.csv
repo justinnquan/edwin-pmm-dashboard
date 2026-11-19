@@ -1,0 +1,8 @@
+﻿"Program Summary","Total Prospects Started Program","Total Prospects Completed Program","Completed Percentage"
+"Welcome Drip Campaign (26/27)",5000,0,"0.00%"
+,,,
+"Step Type","Step Name","Asset Name","Sent","Skipped","Delivered","Delivery Rate","Unique Opens","Open Rate","Unique Clicks","CTR","Click to Open Rate","Opt-Outs","Opt-Out Rate","Total Bounces","Bounce Rate"
+"Send Email","Send Email (1)","Stage 1 Email 2 - Onboarding Drip 2026",4000,0,3990,"99.75%",1500,"37.59%",200,"5.01%","13.33%",10,"0.25%",10,"0.25%"
+"Send Email","Send Email (2)","Stage 1 Email 3 - Onboarding Drip 2026",3000,0,2990,"99.67%",1000,"33.44%",150,"5.02%","15.00%",5,"0.17%",10,"0.33%"
+"Send Email","Send Email (9)","Stage 1 Email 3 - Onboarding Drip 2026",10,0,10,,2,,1,,,0,,0,
+,,"Summary",7010,0,6990,"99.71%",2502,"35.79%",351,"5.02%","14.03%",15,"0.21%",20,"0.29%"

@@ -79,7 +79,7 @@ export const NAV: NavItem[] = [
     path: "/data",
     icon: "download-cloud",
     title: "Data Import",
-    subtitle: "Load a real Edwin export and see exactly what it can support.",
+    subtitle: "The weekly update: load this week's files, add anything by hand, check, publish.",
   },
 ];
 

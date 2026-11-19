@@ -1,706 +1,796 @@
 /* ===========================================================================
-   /pages — DATA IMPORT
-   Drop real CSV exports in, see exactly what they can and cannot support,
-   then swap the dashboard onto them.
+   /pages — DATA IMPORT (v0.6.0)
+   The weekly update: load this week's files, add anything by hand, check,
+   publish. Layout and wording follow the mockup's DataImport board.
 
-   The validation report is the point of this page, not the upload. A PMM
-   handing an export to this screen should learn, before anything renders,
-   whether there is enough history for a seasonal baseline, which metrics are
-   absent, and whether campaign reach exists — rather than discovering it from
-   a dashboard full of empty states.
+   How it works:
+   - `fresh` is this session's input: files loaded and anything edited or
+     typed in. `base` is what Live holds (or, where Live can't be reached,
+     this tab's Preview). The page always shows `mergeInputs(fresh, base)` —
+     "anything you didn't load this week is kept from the last publish".
+   - Files are recognised by content (data/file/detect.ts), so one chooser
+     per card, or one drop of everything onto the page, is enough.
+   - Sends and hand entries are edited as one list seeded from Live's, so a
+     removal sticks (see data/file/merge.ts).
+   - Every figure and status shown comes from /analytics (importView,
+     importChecks) or straight from a parsed field; nothing is computed here.
 
-   Preview keeps files in the browser: nothing is uploaded, committed, or
-   deployed, which matters because this repository is public. Publishing is
-   the one deliberate exception — it sends the parsed exports to the private
-   store behind /api/live, gated by the publish password, and never to the repo.
+   Files are read in the browser. Preview keeps them in this tab; Publish
+   sends them to the private store behind /api/live. Neither touches the
+   repository, which is public.
+
+   The 2025/26 routes (usage rollup, campaign sheet, manual editor, generic
+   CSV) live on under "Advanced" (components/import/LegacyImport.tsx).
 =========================================================================== */
-import { useState } from "react";
-import { T, eyebrow } from "../theme/tokens";
+import { useEffect, useMemo, useState, type DragEvent } from "react";
+import { T } from "../theme/tokens";
 import { Card, Chip, fieldStyle } from "../components/primitives";
-import { useDataSource, storedLivePassword } from "../state/dataStore";
-import { TABLES, templateFor, type TableSpec } from "../data/file/schema";
-import { HISTORY_NEEDED, type Severity, type InputFiles } from "../data/file/load";
-import { buildInput, type LoadReport } from "../data/file/input";
-import { decodeText, eduFromCsvs, eduFromWorkbook } from "../data/file/edu";
-import { DAILY_FACTS, CAMPAIGNS_TABLE, CAMPAIGN_REACH, RELEASES_TABLE } from "../data/file/schema";
-import { saveImport } from "../data/file/persist";
-import { fetchLiveInput, publishLive } from "../data/live";
-import { fmtShort } from "../lib/dates";
-import { usageFromMarkdown, campaignsFromWorkbook, campaignsFromStackedCsv } from "../data/file/edwin";
-import { int } from "../analytics/format";
 import { Collapsible } from "../components/Collapsible";
-import { ManualEditor } from "../components/ManualEditor";
-import { METRIC_LABEL } from "../analytics/constants";
+import { LegacyImport } from "../components/import/LegacyImport";
+import { SendsTable, DripPanel } from "../components/import/SendsTable";
+import { AddByHand } from "../components/import/AddByHand";
+import { useDataSource, storedLivePassword } from "../state/dataStore";
+import { fetchLiveInput, publishLive } from "../data/live";
+import { saveImport, readImport } from "../data/file/persist";
+import { buildInput } from "../data/file/input";
+import type { InputFiles, Finding } from "../data/file/load";
+import { decodeText, eduFromWorkbook, type EduFiles } from "../data/file/edu";
+import { detectFile, type ImportCard } from "../data/file/detect";
+import { parsePardotEmail, parseYeswareStep } from "../data/file/campaignExports";
+import { fitForPublish, mergeInputs, unionStamped } from "../data/file/merge";
+import { parseWeekly, type ManualInputs, type Stamped } from "../data/file/weekly";
+import type { SendRecord } from "../data/schema";
+import { sourceCards, courseOptions, boardOptions, weekRows, type CardView } from "../analytics/importView";
+import { nextDue, PBI, MINISTRY, CST, SENDS, DRIP, HAND, type CardStatus } from "../analytics/importChecks";
+import { fmtShort, todayIso } from "../lib/dates";
 
-const TONE: Record<Severity, { color: string; label: string }> = {
-  error: { color: T.warn, label: "Blocking" },
-  warning: { color: T.caution, label: "Limitation" },
-  info: { color: T.soft, label: "Note" },
-};
+type Base =
+  | { kind: "loading" }
+  | { kind: "live"; input: InputFiles; publishedAt: string }
+  | { kind: "empty"; message: string }
+  | { kind: "preview"; input: InputFiles; message: string }
+  | { kind: "none"; message: string };
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
+interface LogLine {
+  card: ImportCard | null;
+  file: string;
+  note: string;
+  ok: boolean;
 }
 
-function TableCard({ spec, file, onPick }: { spec: TableSpec; file?: File; onPick: (f?: File) => void }) {
+const TRACKER_KEY = "edwin-pmm.cst-tracker-url";
+const readTracker = (): string => {
+  try {
+    return localStorage.getItem(TRACKER_KEY) ?? "";
+  } catch {
+    return "";
+  }
+};
+const writeTracker = (v: string) => {
+  try {
+    localStorage.setItem(TRACKER_KEY, v);
+  } catch {
+    /* a per-browser convenience; nothing breaks without it */
+  }
+};
+
+const STATUS_STYLE: Record<CardStatus, { fg: string; bg: string }> = {
+  "Up to date": { fg: "#146B37", bg: T.goodBg },
+  Due: { fg: T.caution, bg: T.cautionBg },
+  Optional: { fg: T.soft, bg: T.subtle },
+  "Not loaded": { fg: T.caution, bg: T.cautionBg },
+};
+
+const CHECK_STYLE: Record<Finding["severity"], { label: string; fg: string; bg: string }> = {
+  ok: { label: "Looks right", fg: "#146B37", bg: T.goodBg },
+  warning: { label: "Check", fg: T.caution, bg: T.cautionBg },
+  info: { label: "Note", fg: T.navy, bg: T.blue100 },
+  error: { label: "Fix", fg: T.warn, bg: T.warnBg },
+};
+
+/** The Check step lists what the v0.6.0 checks and the Ministry anomaly
+    checks say; the older loader's column-by-column notes go under
+    "Technical details". */
+const PRIMARY = new Set([PBI, MINISTRY, CST, SENDS, DRIP, HAND]);
+
+const CARD_INFO: Record<ImportCard, { name: string; cadence: string; drop: string }> = {
+  ministry: { name: "Ministry weekly report", cadence: "Weekly · snapshots each Wednesday", drop: "Choose the workbook, or its four tabs as CSVs" },
+  powerbi: { name: "Power BI · teachers only", cadence: "Weekly · weeks start Sunday", drop: "Choose the three CSVs" },
+  cst: { name: "Return rate tracker (CST)", cadence: "Daily · per board", drop: "Choose the per-board CSV downloaded from the tracker" },
+  campaigns: { name: "Campaign exports", cadence: "Weekly, plus after any one-off send", drop: "Choose Pardot and Yesware exports" },
+};
+
+function Icon({ ok }: { ok: boolean }) {
+  return ok ? (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke={T.good} strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M5 12l5 5L20 7" />
+    </svg>
+  ) : (
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#A6531A" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 8v5M12 16.5v.01" />
+    </svg>
+  );
+}
+
+function Upload() {
   return (
-    <Card className="p-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-2">
-          <code className="text-sm font-bold" style={{ color: T.navy }}>
-            {spec.file}
-          </code>
-          <Chip tone={spec.required ? "warn" : "muted"}>{spec.required ? "Required" : "Optional"}</Chip>
-          {file && <Chip tone="good">{file.name}</Chip>}
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={T.blue} strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+      <path d="M12 16V4M7 9l5-5 5 5M4 20h16" />
+    </svg>
+  );
+}
+
+function FilePick({ label, onFiles, disabled, tall }: { label: string; onFiles: (f: File[]) => void; disabled?: boolean; tall?: boolean }) {
+  return (
+    <label
+      className="flex items-center justify-center gap-2 rounded-lg text-sm"
+      style={{
+        minHeight: tall ? 64 : 56,
+        border: `2px dashed ${T.faint}`,
+        color: disabled ? T.faint : T.soft,
+        cursor: disabled ? "not-allowed" : "pointer",
+        background: T.bg,
+        position: "relative",
+      }}
+    >
+      <Upload />
+      <span>{label}</span>
+      <input
+        type="file"
+        multiple
+        accept=".csv,.xlsx,text/csv"
+        disabled={disabled}
+        onChange={(e) => {
+          onFiles(Array.from(e.target.files ?? []));
+          e.target.value = "";
+        }}
+        style={{ position: "absolute", width: 1, height: 1, opacity: 0 }}
+      />
+    </label>
+  );
+}
+
+function SourceCard({
+  card,
+  view,
+  log,
+  onFiles,
+  disabled,
+  tracker,
+  setTracker,
+}: {
+  card: ImportCard;
+  view: CardView;
+  log: LogLine[];
+  onFiles: (f: File[]) => void;
+  disabled: boolean;
+  tracker?: string;
+  setTracker?: (v: string) => void;
+}) {
+  const info = CARD_INFO[card];
+  const st = STATUS_STYLE[view.status];
+  return (
+    <Card className="p-5 flex flex-col gap-3">
+      <div className="flex items-start justify-between gap-3">
+        <div className="flex flex-col">
+          <span className="text-lg font-bold" style={{ color: T.ink }}>
+            {info.name}
+          </span>
+          <span className="text-sm" style={{ color: T.muted }}>
+            {info.cadence}
+          </span>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => download(spec.file, templateFor(spec))}
-            className="phia-ghost rounded-md px-2 py-1 text-xs font-bold"
-            style={{ color: T.blue, border: `1px solid ${T.blue}`, background: T.surface }}
-          >
-            Download template
-          </button>
-          <label
-            className="rounded-md px-3 py-1.5 text-xs font-bold cursor-pointer"
-            style={{ color: T.surface, background: T.blue }}
-          >
-            Choose file
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              className="hidden"
-              onChange={(e) => onPick(e.target.files?.[0])}
-            />
-          </label>
-        </div>
+        <span
+          className="rounded-full px-2.5 py-1 font-bold whitespace-nowrap"
+          style={{ fontFamily: T.fontUI, fontSize: 12, color: st.fg, background: st.bg }}
+        >
+          {view.status}
+        </span>
       </div>
-      <p className="mt-2 text-sm" style={{ color: T.soft, lineHeight: 1.6 }}>
-        <b style={{ color: T.ink }}>{spec.grain}</b> {spec.purpose}
-      </p>
-      <details className="mt-2">
-        <summary className="text-xs cursor-pointer" style={{ color: T.blue }}>
-          {spec.columns.length} columns
-        </summary>
-        <ul className="mt-2 flex flex-col gap-1.5">
-          {spec.columns.map((c) => (
-            <li key={c.name} className="text-xs" style={{ color: T.soft, lineHeight: 1.5 }}>
-              <code style={{ color: T.ink, fontWeight: 700 }}>{c.name}</code>
-              {!c.required && <span style={{ color: T.muted }}> · optional</span>} — {c.why}
+      <div className="flex flex-col gap-1">
+        {view.files.map((f) => (
+          <div key={f.name} className="flex items-center gap-2 text-sm flex-wrap">
+            <Icon ok={f.present} />
+            <span style={{ color: T.ink }}>{f.name}</span>
+            <span style={{ fontSize: 13, color: T.muted }}>{f.note}</span>
+          </div>
+        ))}
+      </div>
+      {setTracker && (
+        <label className="flex flex-col gap-1" style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft }}>
+          Tracker link (kept in this browser only)
+          <div className="flex gap-2">
+            <input
+              type="url"
+              value={tracker}
+              placeholder="Paste Ken's share link once"
+              onChange={(e) => setTracker(e.target.value)}
+              style={{ ...fieldStyle, flex: "1 1 auto", minWidth: 0, fontSize: 14, padding: "8px 10px", minHeight: 40, borderRadius: 6 }}
+            />
+            <a
+              href={tracker || undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-disabled={!tracker}
+              className="rounded-md px-3.5 text-sm font-semibold whitespace-nowrap flex items-center"
+              style={{
+                minHeight: 40,
+                border: `1px solid ${tracker ? T.blue : T.faint}`,
+                color: tracker ? T.blue : T.faint,
+                background: T.surface,
+                pointerEvents: tracker ? undefined : "none",
+                textDecoration: "none",
+              }}
+            >
+              Open tracker
+            </a>
+          </div>
+        </label>
+      )}
+      <FilePick label={info.drop} onFiles={onFiles} disabled={disabled} />
+      {log.length > 0 && (
+        <ul className="flex flex-col gap-0.5 text-xs" style={{ color: T.soft }}>
+          {log.map((l, i) => (
+            <li key={i} style={{ color: l.ok ? T.soft : T.warn }}>
+              {l.file}: {l.note}
             </li>
           ))}
         </ul>
-      </details>
+      )}
     </Card>
   );
 }
 
-function Report({ report, raw }: { report: LoadReport; raw: InputFiles | null }) {
-  // One summary per school year the import holds.
-  const parts = report.parts;
-  const canAdjust = parts.some((p) => p.summary.canAdjust);
-  // A year kept apart on purpose has no baseline by design; only a year that
-  // could have had one earns the warning.
-  const lacking = parts.find((p) => !p.summary.canAdjust && !report.sources.find((x) => x.label === p.label)?.coverage.standalone);
-  const preview = useDataSource((x) => x.preview);
-  const toLive = useDataSource((x) => x.toLive);
+export default function DataImport() {
+  const today = todayIso();
+  const [fresh, setFresh] = useState<InputFiles>({});
+  const [base, setBase] = useState<Base>({ kind: "loading" });
+  const [exportedOn, setExportedOn] = useState(today);
+  const [eduTabs, setEduTabs] = useState<Partial<EduFiles>>({});
+  const [log, setLog] = useState<LogLine[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [tracker, setTrackerState] = useState(readTracker);
+  const setTracker = (v: string) => {
+    setTrackerState(v);
+    writeTracker(v);
+  };
+  const { mode, preview, toLive } = useDataSource();
+
+  // What this week's files are added to: Live, else this tab's Preview.
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      const pw = storedLivePassword();
+      const r = pw ? await fetchLiveInput(pw) : null;
+      if (!live) return;
+      if (r?.kind === "ready") return setBase({ kind: "live", input: r.input, publishedAt: r.publishedAt });
+      if (r?.kind === "empty") return setBase({ kind: "empty", message: r.message });
+      const why = r ? r.message : "Live hasn't been opened in this browser, so its password isn't known here.";
+      const session = readImport();
+      if (session) return setBase({ kind: "preview", input: session, message: why });
+      setBase({ kind: "none", message: why });
+    })();
+    return () => {
+      live = false;
+    };
+  }, []);
+
+  const baseInput = base.kind === "live" || base.kind === "preview" ? base.input : null;
+  const merged = useMemo(() => mergeInputs(fresh, baseInput), [fresh, baseInput]);
+  const report = useMemo(() => {
+    try {
+      return buildInput(merged);
+    } catch (e) {
+      return null;
+    }
+  }, [merged]);
+  const weekly = useMemo(() => parseWeekly(merged), [merged]);
+  const cards = useMemo(() => sourceCards(merged, today), [merged, today]);
+  const active = report?.sources[report.sources.length - 1];
+  const courses = courseOptions(active?.boards);
+  const boards = boardOptions(weekly.powerbi, active?.boards);
+  const changed = Object.keys(fresh).length > 0;
+  const ready = base.kind !== "loading";
+
+  /* --- edits (sends and hand entries start from Live's copy) -------------- */
+  const sendsNow = (f: InputFiles): SendRecord[] => f.sends ?? baseInput?.sends ?? [];
+  const manualNow = (f: InputFiles): ManualInputs => f.manual ?? baseInput?.manual ?? {};
+  const editSend = (id: string, patch: Partial<SendRecord>) =>
+    setFresh((f) => {
+      const list = sendsNow(f).map((s) => (s.id === id ? { ...s, ...patch } : s));
+      let manual = f.manual;
+      // A list's answer is remembered, so next month's send to it is filled in.
+      const s = list.find((x) => x.id === id);
+      if (patch.audience && s?.lists?.length) {
+        const m = manualNow(f);
+        const remembered = { ...(m.listAudience ?? {}) };
+        for (const l of s.lists) remembered[l.toLowerCase()] = patch.audience;
+        manual = { ...m, listAudience: remembered };
+      }
+      return { ...f, sends: list, manual };
+    });
+  const removeSend = (id: string) => setFresh((f) => ({ ...f, sends: sendsNow(f).filter((s) => s.id !== id) }));
+  const addSend = (s: SendRecord) => setFresh((f) => ({ ...f, sends: [s, ...sendsNow(f)] }));
+  const editManual = (fn: (m: ManualInputs) => ManualInputs) => setFresh((f) => ({ ...f, manual: fn(manualNow(f)) }));
+
+  /* --- loading files ------------------------------------------------------ */
+  const ingest = async (files: File[]) => {
+    if (!files.length) return;
+    setBusy(true);
+    const lines: LogLine[] = [];
+    const tabs: Partial<EduFiles> = { ...eduTabs };
+    let workbook: EduFiles | null = null;
+    const stamp = (text: string, name: string): Stamped => ({ asOf: exportedOn, text, name });
+    const add: { active?: Stamped; boards: Stamped[]; subjects: Stamped[]; cst: Stamped[]; drip: Stamped[]; sends: SendRecord[] } = {
+      boards: [],
+      subjects: [],
+      cst: [],
+      drip: [],
+      sends: [],
+    };
+    for (const file of files) {
+      try {
+        if (/\.xlsx$/i.test(file.name)) {
+          const r = await eduFromWorkbook(await file.arrayBuffer());
+          if (r.files) {
+            workbook = r.files;
+            lines.push({ card: "ministry", file: file.name, note: "Ministry workbook", ok: true });
+          } else
+            lines.push({ card: null, file: file.name, note: "an .xlsx is read as the Ministry workbook, and this one has no User Adoption tab", ok: false });
+          continue;
+        }
+        const text = decodeText(await file.arrayBuffer());
+        const d = detectFile(text);
+        if (!d) {
+          lines.push({ card: null, file: file.name, note: "not recognised — it doesn't match any export this page reads", ok: false });
+          continue;
+        }
+        const ok = (note: string) => lines.push({ card: d.card, file: file.name, note, ok: true });
+        switch (d.kind) {
+          case "edu-adoption":
+            tabs.adoption = text;
+            ok(d.label);
+            break;
+          case "edu-boards":
+            tabs.boards = text;
+            ok(d.label);
+            break;
+          case "edu-courses":
+            tabs.courses = text;
+            ok(d.label);
+            break;
+          case "edu-resources":
+            tabs.resources = text;
+            ok(d.label);
+            break;
+          case "pbi-active":
+            add.active = stamp(text, file.name);
+            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
+            break;
+          case "pbi-boards":
+            add.boards.push(stamp(text, file.name));
+            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
+            break;
+          case "pbi-subjects":
+            add.subjects.push(stamp(text, file.name));
+            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
+            break;
+          case "pbi-total":
+            lines.push({
+              card: "powerbi",
+              file: file.name,
+              note: "not used — its number is split by an unquoted comma; province totals are the sum of the board file instead",
+              ok: false,
+            });
+            break;
+          case "cst":
+            add.cst.push(stamp(text, file.name));
+            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
+            break;
+          case "pardot-automation":
+          case "pardot-program":
+            add.drip.push(stamp(text, file.name));
+            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
+            break;
+          case "pardot-email":
+          case "yesware-step": {
+            const s = d.kind === "pardot-email" ? parsePardotEmail(text, manualNow(fresh).listAudience) : parseYeswareStep(text);
+            if (!s) lines.push({ card: d.card, file: file.name, note: "recognised, but no send could be read from it", ok: false });
+            else {
+              add.sends.push(s);
+              ok(`${d.label}: "${s.name}"`);
+            }
+            break;
+          }
+          default:
+            lines.push({ card: d.card, file: file.name, note: d.label, ok: false });
+        }
+      } catch (e) {
+        lines.push({ card: null, file: file.name, note: e instanceof Error ? e.message : "could not be read", ok: false });
+      }
+    }
+    setEduTabs(tabs);
+    const eduNow = workbook ?? (tabs.adoption ? (tabs as EduFiles) : null);
+    if (!workbook && !tabs.adoption && (tabs.boards || tabs.courses || tabs.resources))
+      lines.push({ card: "ministry", file: "Ministry report", note: "tab 2 (User Adoption) is needed with the other tabs — add it and they load together", ok: false });
+
+    setFresh((f) => {
+      const next: InputFiles = { ...f };
+      if (eduNow) next.edu = eduNow;
+      if (add.active || add.boards.length || add.subjects.length)
+        next.powerbi = {
+          active: add.active ?? f.powerbi?.active,
+          boards: unionStamped(f.powerbi?.boards, add.boards),
+          subjects: unionStamped(f.powerbi?.subjects, add.subjects),
+        };
+      if (add.cst.length) next.cst = unionStamped(f.cst, add.cst);
+      if (add.drip.length) next.drip = unionStamped(f.drip, add.drip);
+      if (add.sends.length) {
+        // A re-loaded export keeps what was filled in for it before.
+        const list = sendsNow(f);
+        const byId = new Map(list.map((s) => [s.id, s]));
+        for (const s of add.sends) {
+          const was = byId.get(s.id);
+          byId.set(
+            s.id,
+            was
+              ? { ...s, date: was.date ?? s.date, audience: was.audience ?? s.audience, boards: was.boards, featuredCourse: was.featuredCourse }
+              : s
+          );
+        }
+        next.sends = [...byId.values()];
+      }
+      return next;
+    });
+    setLog((l) => [...l, ...lines]);
+    setBusy(false);
+  };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    if (ready) void ingest(Array.from(e.dataTransfer.files));
+  };
+
+  /* --- check -------------------------------------------------------------- */
+  // With no usage loaded at all, the loader's "required file missing" is
+  // just the empty state, not something to fix.
+  const anyUsage = !!(merged.dailyFacts || merged.edu || merged.powerbi?.active || merged.manual?.weeks?.length);
+  const findings = anyUsage ? report?.findings ?? [] : [];
+  const primary = findings.filter((f) => f.severity === "error" || PRIMARY.has(f.file));
+  const technical = findings.filter((f) => !(f.severity === "error" || PRIMARY.has(f.file)));
+  const order: Finding["severity"][] = ["error", "warning", "info", "ok"];
+  primary.sort((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity));
+
+  /* --- publish ------------------------------------------------------------ */
   const [swapped, setSwapped] = useState(false);
-  const [persistWarning, setPersistWarning] = useState<string | null>(null);
-  const [adminPw, setAdminPw] = useState("");
+  const [persistNote, setPersistNote] = useState<string | null>(null);
+  const [pw, setPw] = useState("");
   const [publishing, setPublishing] = useState(false);
   const [published, setPublished] = useState<{ ok: boolean; message: string } | null>(null);
+  const canPublish = !!report?.usable && (base.kind === "live" || base.kind === "empty");
+  const stepDone = [changed, !!(fresh.manual || fresh.sends), changed, published?.ok ?? false];
+
+  const header =
+    base.kind === "live"
+      ? `Last published ${fmtShort(base.publishedAt.slice(0, 10))} · next due Wed ${fmtShort(nextDue(base.publishedAt))}`
+      : base.kind === "loading"
+      ? "Reading what Live holds…"
+      : base.kind === "empty"
+      ? "Nothing published yet"
+      : base.kind === "preview"
+      ? "Building on this tab's Preview — Live couldn't be read"
+      : "Live couldn't be read";
 
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="p-6">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <h2 className="text-lg font-bold" style={{ color: T.ink, lineHeight: "24px" }}>
-            Validation report
-          </h2>
-          <Chip tone={report.usable ? (canAdjust ? "good" : "warn") : "warn"}>
-            {!report.usable
-              ? "Cannot load"
-              : canAdjust
-              ? "Ready — seasonal adjustment available"
-              : "Loads, but no seasonal baseline"}
-          </Chip>
+    <div
+      className="flex flex-col gap-7"
+      onDragOver={(e) => {
+        e.preventDefault();
+        if (!dragging) setDragging(true);
+      }}
+      onDragLeave={(e) => {
+        if (e.currentTarget === e.target) setDragging(false);
+      }}
+      onDrop={onDrop}
+      style={{ outline: dragging ? `2px dashed ${T.blue}` : "none", outlineOffset: 8, borderRadius: 8 }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-md px-2.5 py-1.5" style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft, background: T.subtle }}>
+            {header}
+          </span>
+          {mode === "preview" && <Chip tone="warn">Showing a Preview</Chip>}
         </div>
-
-        {report.usable &&
-          parts.map((p) => (
-            <div key={p.label} className="mt-4">
-              {parts.length > 1 && (
-                <div className="text-sm font-bold" style={{ color: T.navy }}>
-                  {p.year} · its own source
-                </div>
-              )}
-              <div
-                className="mt-1 grid gap-4"
-                style={{ gridTemplateColumns: "repeat(auto-fit,minmax(150px,1fr))" }}
-              >
-                {[
-                  ["Rows", int(p.summary.rows)],
-                  [
-                    "Date range",
-                    p.summary.dateFrom && p.summary.dateTo
-                      ? `${fmtShort(p.summary.dateFrom)} → ${fmtShort(p.summary.dateTo)}`
-                      : "—",
-                  ],
-                  ["History", `${int(p.summary.historyDays)} days`],
-                  ["Segments", int(p.summary.cells)],
-                  ["Campaigns", int(p.summary.campaigns)],
-                  ["Missing days", int(p.summary.missingDates)],
-                ].map(([k, v]) => (
-                  <div key={k}>
-                    <div className="text-xs uppercase" style={eyebrow}>
-                      {k}
-                    </div>
-                    <div className="text-lg font-bold" style={{ color: T.ink }}>
-                      {v}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          ))}
-        {report.usable && parts.length > 1 && (
-          <p className="mt-3 text-xs" style={{ color: T.soft, lineHeight: 1.6 }}>
-            Each school year is kept as its own source and shown when that year is chosen. They are never
-            joined, so no year is compared against a different population as if it were last year.
-          </p>
-        )}
-
-        {report.usable && !canAdjust && lacking && (
-          <div
-            className="mt-4 rounded-md px-4 py-3 text-sm"
-            style={{ border: "1px solid #F2D79A", background: T.cautionBg, lineHeight: 1.6 }}
-          >
-            <b style={{ color: T.caution }}>No seasonal baseline.</b> The dashboard compares each period
-            against the same calendar window a year earlier, so it needs {HISTORY_NEEDED} days of
-            history and {lacking.year} has {int(lacking.summary.historyDays)}. It will load, but every seasonally-adjusted
-            figure will report no baseline and you will see raw levels only — which for K-12 data means
-            September will look like a triumph and July like a collapse, regardless of what marketing
-            did. Getting the full history is the highest-value thing to ask for.
-          </div>
-        )}
-
-        {report.usable && report.summary.metricsMissing.length > 0 && (
-          <p className="mt-3 text-xs" style={{ color: T.soft, lineHeight: 1.6 }}>
-            <b style={{ color: T.ink }}>Metrics unavailable:</b>{" "}
-            {report.summary.metricsMissing
-              .map((m) => METRIC_LABEL[m as keyof typeof METRIC_LABEL] ?? m)
-              .join(", ")}
-            . Views that depend on them will show a not-tracked state rather than a zero.
-          </p>
-        )}
-      </Card>
-
-      {report.findings.length > 0 && (
-        <Card className="p-6">
-          <h3 className="text-base font-bold" style={{ color: T.ink }}>
-            {report.findings.length} finding{report.findings.length === 1 ? "" : "s"}
-          </h3>
-          <ul className="mt-3 flex flex-col gap-3">
-            {report.findings.map((f, i) => (
-              <li key={i} style={{ borderLeft: `3px solid ${TONE[f.severity].color}`, paddingLeft: 10 }}>
-                <div className="flex items-center gap-2">
-                  <span
-                    className="text-xs font-bold uppercase"
-                    style={{ color: TONE[f.severity].color, letterSpacing: "0.05em" }}
-                  >
-                    {TONE[f.severity].label}
-                  </span>
-                  <code className="text-xs" style={{ color: T.muted }}>
-                    {f.file}
-                  </code>
-                </div>
-                <div className="text-sm font-semibold mt-0.5" style={{ color: T.ink, lineHeight: 1.45 }}>
-                  {f.message}
-                </div>
-                {f.action && (
-                  <div className="text-xs mt-0.5" style={{ color: T.soft, lineHeight: 1.55 }}>
-                    {f.action}
-                  </div>
-                )}
-              </li>
-            ))}
-          </ul>
-        </Card>
+        <label className="flex items-center gap-2" style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft }}>
+          Files exported on
+          <input
+            type="date"
+            value={exportedOn}
+            max={today}
+            onChange={(e) => setExportedOn(e.target.value || today)}
+            style={{ ...fieldStyle, fontSize: 14, padding: "6px 8px", minHeight: 36, borderRadius: 6 }}
+          />
+        </label>
+      </div>
+      {(base.kind === "none" || base.kind === "preview") && (
+        <p className="rounded-md px-4 py-3 text-sm" style={{ background: T.cautionBg, color: T.caution, lineHeight: 1.55 }}>
+          {base.message} You can load files and Preview them here, but Publish needs Live's current data so nothing already
+          published is dropped. Open Live once with its password (Live in the left rail), then come back.
+        </p>
       )}
 
-      {report.usable && report.sources.length > 0 && (
-        <Card className="p-6">
-          <h3 className="text-base font-bold" style={{ color: T.ink }}>
-            Preview in this tab
-          </h3>
-          <button
-            onClick={() => {
-              preview(report.sources);
-              setSwapped(true);
-              if (raw) {
-                const r = saveImport(raw);
-                setPersistWarning(r.ok ? null : r.reason ?? null);
-              }
-            }}
-            className="mt-2 rounded px-4 py-2 text-sm font-bold"
-            style={{ color: T.surface, background: swapped ? T.good : T.blue }}
-          >
-            {swapped ? "Previewing this data" : "Preview in this tab"}
-          </button>
-          <p className="mt-2 text-sm" style={{ color: T.soft, lineHeight: 1.6 }}>
-            Replaces the dashboard's data in this tab only. Nothing is uploaded, and choosing Sample
-            or Live in the rail leaves the preview. The gate thresholds (minimum sample and activity
-            volume) were calibrated against synthetic magnitudes, so expect to re-tune them against
-            the real noise floor before trusting any verdict.
-          </p>
-          {persistWarning && (
-            <p className="mt-2 text-xs" style={{ color: T.warn, lineHeight: 1.6 }}>
-              {persistWarning}
-            </p>
-          )}
-
-          {raw && (
-            <div className="mt-5 pt-4" style={{ borderTop: `1px solid ${T.border}` }}>
-              <h3 className="text-base font-bold" style={{ color: T.ink }}>
-                Publish as Live
-              </h3>
-              <p className="mt-1 text-xs" style={{ color: T.soft, lineHeight: 1.6 }}>
-                Replaces what Live shows for everyone with the Live password. The data goes to a
-                private store on the dashboard's host — never to the public repository.
-              </p>
-              <form
-                className="mt-2 flex flex-wrap items-center gap-2"
-                onSubmit={async (e) => {
-                  e.preventDefault();
-                  if (!adminPw || publishing) return;
-                  setPublishing(true);
-                  setPublished(null);
-                  const r = await publishLive(raw, adminPw);
-                  setPublishing(false);
-                  if (!r.ok) {
-                    setPublished({ ok: false, message: r.message });
-                    return;
-                  }
-                  setAdminPw("");
-                  setPublished({
-                    ok: true,
-                    message: `Published ${fmtShort(r.publishedAt.slice(0, 10))}. The dashboard is now on Live.`,
-                  });
-                  void toLive();
-                }}
-              >
-                <input
-                  type="password"
-                  value={adminPw}
-                  onChange={(e) => setAdminPw(e.target.value)}
-                  aria-label="Publish password"
-                  placeholder="Publish password"
-                  autoComplete="off"
-                  className="px-2.5 text-sm"
-                  style={{ ...fieldStyle, height: 34 }}
-                />
-                <button
-                  type="submit"
-                  disabled={!adminPw || publishing}
-                  className="rounded-md px-4 py-2 text-sm font-bold"
-                  style={{
-                    color: adminPw && !publishing ? T.surface : T.faint,
-                    background: adminPw && !publishing ? T.navy : T.border,
-                    cursor: adminPw && !publishing ? "pointer" : "not-allowed",
-                  }}
-                >
-                  {publishing ? "Publishing…" : "Publish as Live"}
-                </button>
-              </form>
-              {published && (
-                <p className="mt-2 text-xs" style={{ color: published.ok ? T.good : T.warn, lineHeight: 1.6 }}>
-                  {published.message}
-                </p>
-              )}
-            </div>
-          )}
-        </Card>
-      )}
-    </div>
-  );
-}
-
-/* The exports Product Marketing already keeps, loaded in the shape they are
-   actually kept in. Re-keying them into CSV every week is a step that would
-   eventually be skipped, and every format here is unambiguous enough to
-   read directly.
-
-   The weekly report changes every week and the rest rarely does, so any file
-   left unchosen can be kept from what Live already holds: a weekly update is
-   then one file pick, and still goes through the full validation. */
-function EdwinImport({
-  onReport,
-}: {
-  onReport: (report: LoadReport, raw: InputFiles) => void;
-}) {
-  const [usage, setUsage] = useState<File | undefined>();
-  const [book, setBook] = useState<File | undefined>();
-  const [weekly, setWeekly] = useState<File[]>([]);
-  const [keepLive, setKeepLive] = useState(true);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const run = async () => {
-    setBusy(true);
-    setError(null);
-    try {
-      const parsedUsage = usage ? usageFromMarkdown(decodeText(await usage.arrayBuffer())) : null;
-      if (usage && !parsedUsage) {
-        setError(
-          "No weekly table found in that file. It needs a markdown table with a week-start column and a weekly engaged/active teacher column."
-        );
-        return;
-      }
-      // The workbook as .xlsx, or the same sheet saved as CSV.
-      const isCsv = !!book && /.csv$/i.test(book.name);
-      const parsedCamp = !book
-        ? null
-        : isCsv
-        ? campaignsFromStackedCsv(decodeText(await book.arrayBuffer()))
-        : await campaignsFromWorkbook(await book.arrayBuffer());
-      if (book && isCsv && !parsedCamp) {
-        setError(
-          "No campaign header found in that CSV. It needs a row with Channel, Date Sent, Name and Metrics columns, as the Marketing Communications Metrics sheet has."
-        );
-        return;
-      }
-
-      // The weekly report: the workbook, or its tabs saved as CSV.
-      let edu: InputFiles["edu"];
-      if (weekly.length) {
-        const xlsx = weekly.find((f) => /\.xlsx$/i.test(f.name));
-        const found = xlsx
-          ? await eduFromWorkbook(await xlsx.arrayBuffer())
-          : eduFromCsvs(await Promise.all(weekly.map(async (f) => decodeText(await f.arrayBuffer()))));
-        if (!found.files) {
-          setError(
-            "No User Adoption tab found among those files. The weekly report needs tab 2 — the one with Total Teachers Licensed — at least."
-          );
-          return;
-        }
-        edu = found.files;
-      }
-
-      let input: InputFiles = {
-        dailyFacts: parsedUsage ? "edwin" : undefined,
-        campaigns: parsedCamp ? "edwin" : undefined,
-        edu,
-        parsed: {
-          facts: parsedUsage?.rows,
-          campaigns: parsedCamp?.campaigns,
-        },
-        label: "Edwin export",
-      };
-
-      // Anything not chosen comes from Live, exactly as it was published.
-      const missing = !usage || !book || !weekly.length;
-      if (keepLive && missing) {
-        const pw = storedLivePassword();
-        if (!pw) {
-          setError("Open Live once with its password so its data can fill the files not chosen, or choose every file.");
-          return;
-        }
-        const live = await fetchLiveInput(pw);
-        if (live.kind !== "ready") {
-          setError(`Could not read Live to fill the files not chosen: ${live.message}`);
-          return;
-        }
-        const l = live.input;
-        input = {
-          ...input,
-          dailyFacts: input.dailyFacts ?? l.dailyFacts,
-          campaigns: input.campaigns ?? l.campaigns,
-          reach: l.reach,
-          releases: l.releases,
-          edu: input.edu ?? l.edu,
-          parsed: {
-            facts: parsedUsage ? parsedUsage.rows : l.parsed?.facts,
-            campaigns: parsedCamp ? parsedCamp.campaigns : l.parsed?.campaigns,
-            reach: l.parsed?.reach,
-            releases: l.parsed?.releases,
-          },
-        };
-      }
-      onReport(buildInput(input), input);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not read those files.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const chosen = !!usage || !!book || weekly.length > 0;
-  const ready = keepLive ? chosen : !!book && (!!usage || weekly.length > 0);
-
-  const slots = [
-    {
-      label: "Weekly report for EDU · 2026/27",
-      hint: "Edwin Weekly Data Update for EDU — the .xlsx, or its tabs saved as .csv (choose them all at once)",
-      accept: ".xlsx,.csv",
-      multiple: true,
-      names: weekly.map((f) => f.name),
-      set: (fs: File[]) => setWeekly(fs),
-    },
-    {
-      label: "Weekly usage rollup · 2025/26",
-      hint: "Edwin Metrics — markdown table with Week Starting and Weekly Engaged Teachers",
-      accept: ".md,.markdown,.txt,.csv",
-      multiple: false,
-      names: usage ? [usage.name] : [],
-      set: (fs: File[]) => setUsage(fs[0]),
-    },
-    {
-      label: "Campaign workbook",
-      hint: "Marketing Communications Metrics — the .xlsx workbook, or the sheet saved as .csv",
-      accept: ".xlsx,.csv",
-      multiple: false,
-      names: book ? [book.name] : [],
-      set: (fs: File[]) => setBook(fs[0]),
-    },
-  ];
-
-  return (
-    <div>
-      <p className="text-sm" style={{ color: T.soft, lineHeight: 1.6 }}>
-        Takes the files as they are. Each school year becomes its own source: 2025/26 from the usage
-        rollup, 2026/27 from the weekly report for EDU. Campaigns apply to both.
-      </p>
-
-      <div className="mt-4 flex flex-col gap-3">
-        {slots.map((f) => (
-          <div key={f.label} className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <div className="text-sm font-semibold flex flex-wrap items-center gap-1.5" style={{ color: T.ink }}>
-                {f.label}
-                {f.names.length === 1 && <Chip tone="good">{f.names[0]}</Chip>}
-                {f.names.length > 1 && <Chip tone="good">{f.names.length} files</Chip>}
-              </div>
-              <div className="text-xs" style={{ color: T.muted }}>
-                {f.hint}
-              </div>
-            </div>
-            <label
-              className="rounded-md px-3 py-1.5 text-xs font-bold cursor-pointer shrink-0"
-              style={{ color: T.surface, background: T.blue }}
+      <ol className="grid gap-2 m-0 p-0 list-none" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(180px,1fr))" }}>
+        {["Load files", "Add by hand", "Check", "Publish"].map((l, i) => (
+          <li key={l} className="flex items-center gap-2.5 rounded-lg px-3.5 py-3" style={{ background: stepDone[i] ? T.blue100 : "#F6F6F4" }}>
+            <span
+              className="flex items-center justify-center rounded-full font-bold"
+              style={{ width: 28, height: 28, flex: "none", fontFamily: T.fontUI, fontSize: 13, background: stepDone[i] ? T.blue : T.border, color: stepDone[i] ? T.surface : T.soft }}
             >
-              Choose file{f.multiple ? "s" : ""}
-              <input
-                type="file"
-                accept={f.accept}
-                multiple={f.multiple}
-                className="hidden"
-                onChange={(e) => f.set(Array.from(e.target.files ?? []))}
-              />
-            </label>
-          </div>
+              {i + 1}
+            </span>
+            <span className="font-semibold" style={{ color: T.ink }}>
+              {l}
+            </span>
+          </li>
         ))}
-      </div>
+      </ol>
 
-      <label className="mt-4 flex items-start gap-2 text-sm" style={{ color: T.ink }}>
-        <input type="checkbox" checked={keepLive} onChange={(e) => setKeepLive(e.target.checked)} className="mt-1" />
-        <span>
-          Keep the rest from Live
-          <span className="block text-xs" style={{ color: T.muted }}>
-            Any file not chosen is taken from what Live holds now, so publishing this week's report keeps
-            2025/26 and the campaigns as they are.
+      {/* --- 1 · Load ------------------------------------------------------ */}
+      <section className="flex flex-col gap-3.5">
+        <div className="flex flex-wrap items-end justify-between gap-3">
+          <h2 className="text-xl font-bold" style={{ color: T.ink }}>
+            1 · Load this week's files
+          </h2>
+          <span className="text-sm" style={{ color: T.muted }}>
+            Or drop everything onto this page at once — each file is recognised by its layout, so there's nothing to rename.
           </span>
-        </span>
-      </label>
-
-      <div className="mt-4 flex items-center gap-3">
-        <button
-          disabled={!ready || busy}
-          onClick={run}
-          className="rounded-md px-4 py-2 text-sm font-bold"
-          style={{
-            color: ready && !busy ? T.surface : T.faint,
-            background: ready && !busy ? T.blue : T.border,
-            cursor: ready && !busy ? "pointer" : "not-allowed",
-          }}
-        >
-          {busy ? "Reading…" : "Load and validate"}
-        </button>
-        {!ready && (
-          <span className="text-xs" style={{ color: T.muted }}>
-            {keepLive ? "Choose at least one file." : "Needs the campaign workbook and at least one usage file."}
-          </span>
-        )}
-      </div>
-      {error && (
-        <p className="mt-2 text-xs" style={{ color: T.warn, lineHeight: 1.6 }}>
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
-export default function DataImport() {
-  const [files, setFiles] = useState<Record<string, File | undefined>>({});
-  const [report, setReport] = useState<LoadReport | null>(null);
-  // Keep the raw text so a successful import can be persisted for the session.
-  const [raw, setRaw] = useState<InputFiles | null>(null);
-  const [busy, setBusy] = useState(false);
-  const { label, mode, live, toSample } = useDataSource();
-  const [origin, setOrigin] = useState("");
-  // Remounts the report for each new result, so its Preview / Publish state
-  // never carries over from the previous one.
-  const [reportKey, setReportKey] = useState(0);
-  const showReport = (r: LoadReport, input: InputFiles, from: string) => {
-    setReport(r);
-    setRaw(input);
-    setOrigin(from);
-    setReportKey((k) => k + 1);
-    requestAnimationFrame(() => document.getElementById("validation-report")?.scrollIntoView({ behavior: "smooth" }));
-  };
-
-  const ready = TABLES.filter((t) => t.required).every((t) => files[t.file]);
-
-  return (
-    <div className="flex flex-col gap-4">
-      <Card className="p-6">
-        <h2 className="text-lg font-bold" style={{ color: T.ink, lineHeight: "24px" }}>
-          Current source
-        </h2>
-        <div className="mt-2 flex flex-wrap items-center gap-3">
-          <span className="text-lg font-bold" style={{ color: T.ink }}>
-            {/* The synthetic source sits underneath an unloaded Live; never name it as Live's. */}
-            {mode === "live" && live.status !== "ready" ? "No live data loaded" : label}
-          </span>
-          <Chip tone={mode === "sample" ? "muted" : mode === "live" ? "good" : "warn"}>
-            {mode === "sample"
-              ? "Sample"
-              : mode === "preview"
-              ? "Preview — unpublished"
-              : live.status === "ready"
-              ? `Live${live.publishedAt ? ` · published ${fmtShort(live.publishedAt.slice(0, 10))}` : ""}`
-              : "Live — not loaded"}
-          </Chip>
-          {mode !== "sample" && (
-            <button
-              onClick={() => {
-                toSample();
-                setReport(null);
-                setRaw(null);
-                setFiles({});
-              }}
-              className="phia-ghost rounded-md px-2 py-1 text-xs font-bold"
-              style={{ color: T.blue, border: `1px solid ${T.blue}`, background: T.surface }}
-            >
-              Switch to Sample
-            </button>
-          )}
         </div>
-        {mode === "live" && live.status !== "ready" && live.message && (
-          <p className="mt-2 text-xs" style={{ color: T.warn, lineHeight: 1.6 }}>
-            {live.message}
-          </p>
-        )}
-        <p className="mt-2 text-sm" style={{ color: T.soft, lineHeight: 1.6 }}>
-          Files are read in your browser. <b style={{ color: T.ink }}>Preview</b> keeps them in this
-          tab's session storage — nothing is uploaded, it survives a reload, and it is discarded when
-          you close the tab. <b style={{ color: T.ink }}>Publish as Live</b> sends the parsed exports
-          to a private, password-protected store so anyone with the Live password sees them. Neither
-          ever touches this repository, which is public, so real Edwin numbers must not be committed
-          to it.
-        </p>
-      </Card>
-
-      <h2 className="mt-2 text-xs font-bold uppercase" style={eyebrow}>
-        Get data in — choose one
-      </h2>
-
-      <Collapsible
-        title="Load your Edwin exports"
-        summary="This year's weekly report for EDU, the 2025/26 usage .md and the campaign .xlsx, exactly as you keep them."
-        badge={<Chip tone="blue">No conversion needed</Chip>}
-        defaultOpen
-      >
-        <EdwinImport onReport={(r, input) => showReport(r, input, "your Edwin exports")} />
-      </Collapsible>
-
-      <Collapsible
-        title="Manual data"
-        summary="Change, add or remove weekly usage, campaigns and releases by hand — no file needed."
-        badge={<Chip tone="muted">Starts from Live</Chip>}
-      >
-        <ManualEditor onReport={(r, input) => showReport(r, input, "manual edits")} />
-      </Collapsible>
-
-      <Collapsible
-        title="Load generic CSV"
-        summary="For a segmented export from Power BI, in the column contract below. Templates included."
-        badge={<Chip tone="muted">4 files · 2 required</Chip>}
-      >
-        <div className="flex flex-col gap-3">
-          {TABLES.map((t) => (
-            <TableCard
-              key={t.file}
-              spec={t}
-              file={files[t.file]}
-              onPick={(f) => {
-                setFiles((prev) => ({ ...prev, [t.file]: f }));
-                setReport(null);
-              }}
+        <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(340px,1fr))" }}>
+          {(["ministry", "powerbi", "cst", "campaigns"] as ImportCard[]).map((c) => (
+            <SourceCard
+              key={c}
+              card={c}
+              view={cards[c]}
+              log={log.filter((l) => l.card === c)}
+              onFiles={(f) => void ingest(f)}
+              disabled={!ready || busy}
+              tracker={c === "cst" ? tracker : undefined}
+              setTracker={c === "cst" ? setTracker : undefined}
             />
           ))}
+        </div>
+        {log.some((l) => l.card === null) && (
+          <ul className="text-sm flex flex-col gap-0.5" style={{ color: T.warn }}>
+            {log
+              .filter((l) => l.card === null)
+              .map((l, i) => (
+                <li key={i}>
+                  {l.file}: {l.note}
+                </li>
+              ))}
+          </ul>
+        )}
+      </section>
 
-          <div className="flex items-center gap-3">
+      {/* --- Campaigns ----------------------------------------------------- */}
+      <section className="flex flex-col gap-3.5">
+        <div>
+          <h2 className="text-xl font-bold" style={{ color: T.ink }}>
+            Campaigns · drop in the exports
+          </h2>
+          <p className="mt-1 text-sm" style={{ color: T.soft }}>
+            Any mix of the exports, as many as you have. Each file is recognised by its layout, so there is nothing to rename.
+          </p>
+        </div>
+        <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit,minmax(240px,1fr))" }}>
+          {[
+            ["Pardot email report", "One send.", "date, lists sent to, delivered, unique opens and clicks, opt-outs", "You add: featured course, if any"],
+            ["Pardot automation report", "Every email in a drip, as running totals.", "delivered, opens, clicks per email", "No dates: compared week to week instead"],
+            ["Pardot engagement program report", "The same drip, with unique opens and clicks.", "delivered, unique opens and clicks per email", "No dates: compared week to week instead. Use one drip report each week, not both"],
+            ["Yesware sequence step", "One step of a sequence.", "delivered, open rate, replies", "You add: date and who it went to"],
+          ].map(([name, what, gives, missing]) => (
+            <Card key={name} className="p-4 flex flex-col gap-1.5">
+              <span className="font-bold" style={{ color: T.ink }}>
+                {name}
+              </span>
+              <span className="text-sm" style={{ color: T.soft }}>
+                {what}
+              </span>
+              <span className="text-xs" style={{ color: T.muted }}>
+                Gives: {gives}
+              </span>
+              <span className="text-xs" style={{ color: T.caution }}>
+                {missing}
+              </span>
+            </Card>
+          ))}
+        </div>
+        <FilePick label="Choose Pardot and Yesware exports (CSV)" onFiles={(f) => void ingest(f)} disabled={!ready || busy} tall />
+        <Card className="p-5 flex flex-col gap-3">
+          <div>
+            <h3 className="text-lg font-bold" style={{ color: T.ink }}>
+              One-off sends found
+            </h3>
+            <p className="mt-1 text-sm" style={{ color: T.soft }}>
+              Fill in anything the export doesn't say. "Sent to" and "Featured course" decide which checks the Campaigns page
+              runs. Click a send's name for the full numbers.
+            </p>
+          </div>
+          <SendsTable sends={weekly.sends} courses={courses} boards={boards} onEdit={editSend} onRemove={removeSend} />
+        </Card>
+        <DripPanel drip={weekly.drip} />
+      </section>
+
+      {/* --- 2 · Add by hand ----------------------------------------------- */}
+      <AddByHand
+        weeks={weekRows(weekly.powerbi)}
+        courses={courses}
+        boards={boards}
+        onWeek={(w) =>
+          editManual((m) => ({ ...m, weeks: [...(m.weeks ?? []).filter((x) => x.week !== w.week), w].sort((a, b) => a.week.localeCompare(b.week)) }))
+        }
+        onSend={addSend}
+        onDay={(e) => editManual((m) => ({ ...m, calendar: [...(m.calendar ?? []), e].sort((a, b) => a.date.localeCompare(b.date)) }))}
+        days={weekly.calendar}
+        onRemoveDay={(e) => editManual((m) => ({ ...m, calendar: (m.calendar ?? []).filter((x) => !(x.date === e.date && x.name === e.name)) }))}
+      />
+
+      {/* --- 3 · Check ----------------------------------------------------- */}
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-bold" style={{ color: T.ink }}>
+          3 · Check
+        </h2>
+        {!report ? (
+          <p className="text-sm" style={{ color: T.warn }}>
+            These files couldn't be put together. Load them again, or check each one opens as expected.
+          </p>
+        ) : (
+          <Card className="overflow-hidden">
+            {primary.length === 0 && (
+              <p className="px-4 py-3.5 text-sm" style={{ color: T.muted }}>
+                Nothing to check yet. Load this week's files.
+              </p>
+            )}
+            {primary.map((f, i) => {
+              const c = CHECK_STYLE[f.severity];
+              return (
+                <div key={i} className="grid gap-3.5 px-4 py-3.5 items-start" style={{ gridTemplateColumns: "110px minmax(0,1fr)", borderBottom: `1px solid ${T.subtle}` }}>
+                  <span className="rounded px-2 py-0.5 font-bold justify-self-start" style={{ fontFamily: T.fontUI, fontSize: 12, color: c.fg, background: c.bg }}>
+                    {c.label}
+                  </span>
+                  <span className="text-sm" style={{ color: T.ink, lineHeight: 1.45 }}>
+                    <span style={{ color: T.muted }}>{f.file} · </span>
+                    {f.message}
+                    {f.action && <span style={{ color: T.soft }}> {f.action}</span>}
+                  </span>
+                </div>
+              );
+            })}
+            {technical.length > 0 && (
+              <details className="px-4 py-3">
+                <summary className="text-sm cursor-pointer" style={{ color: T.blue }}>
+                  Technical details ({technical.length}) — what the older loader says about each school year's columns
+                </summary>
+                <ul className="mt-2 flex flex-col gap-1.5 text-xs" style={{ color: T.soft }}>
+                  {technical.map((f, i) => (
+                    <li key={i}>
+                      <b>{CHECK_STYLE[f.severity].label}</b> · {f.file} · {f.message}
+                    </li>
+                  ))}
+                </ul>
+              </details>
+            )}
+          </Card>
+        )}
+      </section>
+
+      {/* --- 4 · Publish --------------------------------------------------- */}
+      <section className="flex flex-col gap-3">
+        <h2 className="text-xl font-bold" style={{ color: T.ink }}>
+          4 · Publish
+        </h2>
+        <div className="flex flex-wrap items-center gap-3">
+          <button
+            type="button"
+            disabled={!report?.usable}
+            onClick={() => {
+              if (!report?.usable) return;
+              preview(report.sources);
+              setSwapped(true);
+              const r = saveImport(merged);
+              setPersistNote(r.ok ? null : r.reason ?? null);
+            }}
+            className="rounded-lg px-5 font-bold"
+            style={{
+              minHeight: 48,
+              border: `1px solid ${report?.usable ? T.blue : T.faint}`,
+              background: swapped ? T.blue100 : T.surface,
+              color: report?.usable ? T.blue : T.faint,
+            }}
+          >
+            {swapped ? "Previewing in this tab" : "Preview in this tab"}
+          </button>
+          <form
+            className="flex flex-wrap items-center gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!pw || publishing || !canPublish) return;
+              setPublishing(true);
+              setPublished(null);
+              const fit = fitForPublish(merged);
+              const r = await publishLive(fit.input, pw);
+              setPublishing(false);
+              if (!r.ok) return setPublished({ ok: false, message: r.message });
+              setPw("");
+              setPublished({
+                ok: true,
+                message:
+                  `Published ${fmtShort(r.publishedAt.slice(0, 10))}. The dashboard is now on Live.` +
+                  (fit.dropped.length ? ` To stay under the size limit, dropped: ${fit.dropped.join("; ")}.` : ""),
+              });
+              void toLive();
+            }}
+          >
+            <input
+              type="password"
+              value={pw}
+              onChange={(e) => setPw(e.target.value)}
+              aria-label="Publish password"
+              placeholder="Publish password"
+              autoComplete="off"
+              disabled={!canPublish}
+              style={{ ...fieldStyle, fontSize: 15, padding: "8px 10px", minHeight: 48, borderRadius: 8 }}
+            />
             <button
-              disabled={!ready || busy}
-              onClick={async () => {
-                setBusy(true);
-                try {
-                  const read = async (f?: File) => (f ? decodeText(await f.arrayBuffer()) : undefined);
-                  const input: InputFiles = {
-                    dailyFacts: await read(files[DAILY_FACTS.file]),
-                    campaigns: await read(files[CAMPAIGNS_TABLE.file]),
-                    reach: await read(files[CAMPAIGN_REACH.file]),
-                    releases: await read(files[RELEASES_TABLE.file]),
-                    label: "Imported CSV",
-                  };
-                  showReport(buildInput(input), input, "generic CSV");
-                } finally {
-                  setBusy(false);
-                }
-              }}
-              className="rounded-md px-4 py-2 text-sm font-bold"
+              type="submit"
+              disabled={!pw || publishing || !canPublish}
+              className="rounded-lg px-5 font-bold"
               style={{
-                color: ready && !busy ? T.surface : T.faint,
-                background: ready && !busy ? T.blue : T.border,
-                cursor: ready && !busy ? "pointer" : "not-allowed",
+                minHeight: 48,
+                border: "none",
+                background: pw && !publishing && canPublish ? T.blue : T.border,
+                color: pw && !publishing && canPublish ? T.surface : T.faint,
+                cursor: pw && !publishing && canPublish ? "pointer" : "not-allowed",
               }}
             >
-              {busy ? "Validating…" : "Validate"}
+              {publishing ? "Publishing…" : "Publish as Live"}
             </button>
-            {!ready && (
-              <span className="text-xs" style={{ color: T.muted }}>
-                daily_facts.csv and campaigns.csv are both required.
-              </span>
-            )}
-          </div>
-
+          </form>
+          <span className="text-sm" style={{ color: T.soft }}>
+            Anything you didn't load this week is kept from the last publish.
+          </span>
         </div>
+        {report && !report.usable && (
+          <p className="text-sm" style={{ color: T.warn }}>
+            There's nothing to show yet: Preview and Publish need usage data (the Ministry report or Power BI Active Users).
+          </p>
+        )}
+        {persistNote && (
+          <p className="text-xs" style={{ color: T.warn }}>
+            {persistNote}
+          </p>
+        )}
+        {published && (
+          <p className="text-sm" style={{ color: published.ok ? T.good : T.warn }}>
+            {published.message}
+          </p>
+        )}
+        <p className="text-xs" style={{ color: T.muted, lineHeight: 1.6, maxWidth: 860 }}>
+          Files are read in your browser. Preview keeps them in this tab only — nothing is uploaded, and it is discarded when
+          the tab closes. Publish sends them to a private, password-protected store; never to this project's code, which is
+          public.
+        </p>
+      </section>
+
+      <Collapsible
+        title="Advanced"
+        summary="The 2025/26 files (usage rollup and campaign sheet), a hand edit of them, and the generic CSV contract."
+        badge={<Chip tone="muted">2025/26</Chip>}
+      >
+        <LegacyImport />
       </Collapsible>
-
-      {report && (
-        <div id="validation-report" className="flex flex-col gap-2" style={{ scrollMarginTop: 16 }}>
-          <div className="text-xs font-bold uppercase" style={eyebrow}>
-            Result · from {origin}
-          </div>
-          <Report key={reportKey} report={report} raw={raw} />
-        </div>
-      )}
     </div>
   );
 }
