@@ -3,7 +3,7 @@
 **Owner:** Justin Quan, Product Marketing Manager, Nelson Education
 **Covers:** the session of 1 December 2026: the regular weekly pull, regions, and **Milestone 3** (v0.6.0 complete)
 **Companion to:** `HANDOFFV6.md` (the v0.6.0 brief), `HANDOFFV7.md` (decisions, Milestones 1–2), `HANDOFF.md` (the codebase as of v0.5.0)
-**Status:** v0.6.0 built on `feat/simplify-v06`. Regions committed locally (`38c5bac`); Milestone 3 not yet committed. **Nothing pushed.**
+**Status:** v0.6.0 built on `feat/simplify-v06`. Committed locally: regions `38c5bac`, Milestone 3 `2e612ad`. **Nothing pushed.**
 
 ---
 
@@ -48,7 +48,7 @@
 - `components/RegionSwitch.tsx`; region pickers on the send forms; the Data Import Power BI card lists all nine
   region files; region findings in the Check list.
 
-### Milestone 3 (not yet committed)
+### Milestone 3 (commit `2e612ad`)
 - **Boards** (`/boards`, `pages/Boards.tsx`, `analytics/reach.ts`): tiles, the twelve boards furthest short,
   a histogram by share logged in, "Worth knowing" notes (licences vs classroom teachers, boards not set up yet,
   where return rates come from, boards left out), and a sortable table with CST's 20-day return rate and success
