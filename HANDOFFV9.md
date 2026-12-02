@@ -2,8 +2,8 @@
 
 **Owner:** Justin Quan, Product Marketing Manager, Nelson Education
 **Covers:** the sessions of 1–2 December 2026, end to end. v0.6.0 is complete and reviewed by Justin.
-**Status:** everything committed locally on `feat/simplify-v06`. **Nothing pushed.** GitHub's `main` (and so the
-Vercel site) is still **v0.4.0**; v0.5.0 and v0.6.0 both wait on this branch.
+**Status:** **v0.6.0 is live.** `main` was fast-forwarded to this branch and pushed on 2 Dec 2026; Vercel deployed it
+(checked: v0.6.0, five pages, Live still reads its data). Still to do: Justin publishes the Dec 1 pull to Live.
 **Read with:** `README.md` (the app as it is now), `HANDOFFV6.md` (the v0.6.0 brief), `HANDOFFV7.md` (Milestones
 1–2 and the decisions behind them), `HANDOFFV8.md` (Milestone 3 detail and the old→new commit ID table).
 `HANDOFF.md` describes the codebase only up to v0.5.0.
@@ -15,7 +15,7 @@ Vercel site) is still **v0.4.0**; v0.5.0 and v0.6.0 both wait on this branch.
 1. **The repo is public.** Never commit a real Edwin figure, a real export, or a link that opens real data. Real files
    live under `C:\Users\quanj\Downloads` and are read only by throwaway scripts in the session scratchpad, printing
    counts and checks, never figures. `scripts/fixtures` holds made-up files in the real layouts.
-2. **Don't push or merge** until Justin says so. Commit locally only when he asks.
+2. **Don't push** without Justin's go-ahead (he gave it for Milestone 4). Commit only when he asks.
 3. **Real one-off sends (Pardot / Yesware) are on hold** until Justin supplies them. Every page reads well with zero sends.
 4. **Gates** before every commit: `npm run typecheck`, `npm run check:layers`, `npm run parse-test` (185 checks),
    `npm run build`. `npm run null-test` output must not change (it guards the old 25/26 engine).
@@ -119,7 +119,7 @@ holds the link, the newest code is identical, and GitHub's `main` was never affe
 
 ## What's left
 
-### Milestone 4: ship v0.6.0 (next, needs Justin's go-ahead)
+### Milestone 4: ship v0.6.0 (steps 1–2 done 2 Dec 2026; step 3 is Justin's)
 HANDOFFV6's last build step. Nothing in the code blocks it.
 1. **Merge `feat/simplify-v06` into `main`** (fast-forward: `main` is its ancestor) and **push**. This also ships
    v0.5.0, which was never deployed. See HANDOFFV6 "Pushing from this machine":
