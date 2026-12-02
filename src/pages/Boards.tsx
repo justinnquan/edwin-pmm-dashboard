@@ -54,8 +54,8 @@ export default function Boards() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* The region switch comes first so it never moves when a region shows fewer chips. */}
-      <div className="flex flex-wrap gap-3 items-center">
+      {/* The region switch on its own line and the chips always on the line below, so neither moves when a region shows fewer chips. */}
+      <div className="flex flex-col gap-3 items-start">
         <RegionSwitch value={region} available={available} onChange={setRegion} />
         <div className="flex flex-wrap gap-3 items-center">
           <span style={{ fontFamily: T.fontUI, fontSize: 13, color: T.soft }}>Compare logged-in teachers with</span>

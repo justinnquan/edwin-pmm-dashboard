@@ -42,8 +42,8 @@ export default function Subjects() {
 
   return (
     <div className="flex flex-col gap-6">
-      {/* The region switch comes first so it never moves when a region shows fewer chips. */}
-      <div className="flex flex-wrap gap-3 items-center">
+      {/* The region switch on its own line and the chips always on the line below, so neither moves when a region shows fewer chips. */}
+      <div className="flex flex-col gap-3 items-start">
         <RegionSwitch value={region} available={available} onChange={setRegion} />
         <div className="flex flex-wrap gap-2 items-center">
           <span className="rounded-md" style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft, padding: "6px 10px", background: T.subtle }}>
