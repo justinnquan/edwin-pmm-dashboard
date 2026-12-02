@@ -30,6 +30,8 @@ import {
   sendDetail, sendVerdict, weekOf, weeklySeries, type ImpactData,
 } from "../src/analytics/impact";
 import type { BoardReport, PowerBiWeek, SendRecord } from "../src/data/schema";
+import { boardsView, regionsWithBoards, sortBoardRows } from "../src/analytics/reach";
+import { courseWeeks, regionsWithSubjects, subjectsView, supplyVsUse } from "../src/analytics/subjects";
 
 const DIR = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures");
 const fx = (n: string) => readFileSync(join(DIR, n), "utf8");
@@ -435,6 +437,69 @@ eq(cardStatus(null, EXPORTED, true), "Optional", "Card: nothing loaded on an opt
   ok(weeklySeries(regionData(dCa, "canada")).every((p) => p.loggedIn.ministry == null), "Region: Canada never uses Ontario's Ministry count");
   eq(funnel(regionData(dR, "alberta")).classroom, null, "Region: the Alberta funnel has no classroom-teacher step");
   eq(roomToGrow(5, regionData(dR, "alberta")), [], "Region: room to grow is Ontario only");
+}
+
+/* --- Milestone 3: Boards and Subjects (fixtures and planted data, no real data) --- */
+{
+  const d = s as ImpactData;
+  eq(regionsWithBoards(d), ["ontario"], "Boards: regions with a board file");
+  const bv = boardsView("ontario", "classroom", d)!;
+  eq(bv.rows.map((r) => r.gap), [2888, 2000, 1400, 90, 40, null], "Boards: classroom gaps sorted, no-classroom board last");
+  eq(bv.tiles[0].value, "6,418", "Boards: total classroom gap");
+  eq(bv.tiles[1].value, `${Math.round(((2888 + 2000 + 1400 + 90 + 40) / 6418) * 100)}%`, "Boards: share of gap in the top five");
+  eq(bv.top.length, 5, "Boards: chart shows boards with a gap");
+  eq(bv.hist.map((h) => h.n), [1, 0, 1, 3, 0], "Boards: histogram of classroom share");
+  ok(bv.notes.some((n) => /^Licences outnumber classroom teachers 1\.8 to 1/.test(n.title)), "Boards: licences vs classroom teachers note");
+  ok(bv.notes.some((n) => n.title === "Waterloo Region District School Board is not set up yet"), "Boards: a board with almost no licences is flagged as not set up");
+  ok(bv.notes.some((n) => /left out/.test(n.title) && /Provincial/.test(n.body)), "Boards: boards with no classroom figure are named");
+  const algoma = bv.rows.find((r) => /Algoma/.test(r.name))!;
+  eq([algoma.back20, algoma.lead], [0.6, "Lead A"], "Boards: CST joined by board name");
+  ok(bv.notes.some((n) => n.title === "Return rates come from CST"), "Boards: CST note");
+  const lv = boardsView("ontario", "licensed", d)!;
+  eq(lv.rows.slice(0, 3).map((r) => r.gap), [19000, 3900, 520], "Boards: licensed base gaps");
+  ok(lv.rows.every((r) => r.gap != null), "Boards: every board has a licensed figure");
+  eq(sortBoardRows(bv.rows, "name", false)[0].name, "Algoma District School Board", "Boards: table sorts by name");
+  const byBack = sortBoardRows(bv.rows, "back20", true);
+  const firstNull = byBack.findIndex((r) => r.back20 == null);
+  ok(firstNull > 0 && byBack.slice(firstNull).every((r) => r.back20 == null), "Boards: rows missing the sorted value go last");
+  // Alberta: licensed only, no CST.
+  const other = parseAnyBoards(fx("pbi-other.csv"));
+  const dA: ImpactData = {
+    ...d,
+    powerbiRegions: { alberta: { weeks: [], exportedOn: null, boards: [{ asOf: EXPORTED, boards: other }], subjects: [{ asOf: EXPORTED, rows: subj }], manualTotals: [] } },
+  };
+  eq(regionsWithBoards(dA), ["ontario", "alberta"], "Boards: Alberta appears once it has a board file");
+  const av = boardsView("alberta", "classroom", dA)!;
+  eq([av.base, av.rows.map((r) => r.gap)], ["licensed", [60, 15]], "Boards: Alberta falls back to licensed teachers");
+  ok(av.rows.every((r) => r.back20 == null && r.classroom == null) && !av.notes.some((n) => /CST/.test(n.title)), "Boards: Alberta has no classroom or CST figures");
+  eq(boardsView("canada", "classroom", dA), null, "Boards: no view for a region with no board file");
+
+  eq(regionsWithSubjects(d), ["ontario"], "Subjects: regions with a Subject Usage file");
+  const sv = subjectsView("ontario", d)!;
+  eq(sv.total, 39300, "Subjects: total interactions");
+  eq(sv.shares.map((x) => x.name), ["Mathematics", "English/Language", "Science", "Social Studies", "Other"], "Subjects: ranked, Other last");
+  eq(sv.grades.map((g) => g.grade), ["2", "3", "4", "5", "6", "9", "11"], "Subjects: single grades in order");
+  eq(sv.multiGrade, 700, "Subjects: multi-grade interactions left out of the grade chart");
+  eq(sv.grades.reduce((a, g) => a + g.total, 0) + sv.multiGrade, sv.total, "Subjects: grade chart plus multi-grade adds up");
+  eq(sv.ideas.map((i) => i.title), ["Mathematics is 40% of all use", "Grades 9 to 12 are 16% of use", "English/Language peaks in Grade 3"], "Subjects: the three ideas");
+  ok(/122 courses to elementary's 42/.test(sv.ideas[1].body), "Subjects: secondary idea uses the Ministry course counts");
+  eq(
+    supplyVsUse(d),
+    { rows: [{ level: "EN Elementary", courses: 42, teachers: 30000 }, { level: "EN Secondary", courses: 122, teachers: 7500 }], asOf: "2026-11-11" },
+    "Subjects: supply vs use skips the unfilled week"
+  );
+  const cw = courseWeeks(d)!;
+  eq(cw.map((c) => c.course), ["EN Elementary · Mathematics", "EN Elementary · Language"], "Subjects: courses with figures, most teachers first");
+  eq(cw[0].bars.map((b) => b.value), [1000, 1000, 1500, 1000, 1000], "Subjects: weekly new teachers per course");
+  const feat: SendRecord = {
+    id: "f", name: "Math feature", tool: "Pardot", date: "2026-10-30", audience: "logged-in",
+    featuredCourse: "EN Elementary · Mathematics", delivered: 100, extra: {}, from: "hand",
+  };
+  const cwS = courseWeeks({ ...d, sends: [feat] })!;
+  eq(cwS[0].bars.filter((b) => b.isSend).map((b) => b.date), ["2026-11-04"], "Subjects: a featured send marks the next Ministry week");
+  ok(cwS[1].bars.every((b) => !b.isSend), "Subjects: only the featured course is marked");
+  const asv = subjectsView("alberta", dA)!;
+  ok(asv.supply === null && asv.courses === null, "Subjects: Ministry panels are Ontario only");
 }
 
 console.log(`parse-test: ${passed} passed, ${failed} failed`);

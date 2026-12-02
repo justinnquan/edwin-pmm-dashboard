@@ -1,45 +1,42 @@
 # Edwin Product Marketing Dashboard
 
-A SaaS-style Product Marketing analytics dashboard for Nelson Education's **Edwin**. It puts
-lifecycle marketing activity (Pardot emails, in-app notifications, release notes) and teacher
-behaviour inside Edwin on one timeline, to answer: *are our campaigns moving teachers from
-awareness to activation to engagement to adoption to retention, and where should we act next?*
+A Product Marketing dashboard for Nelson Education's **Edwin**. Its main question is whether a
+marketing send moved teacher use of Edwin, and it also shows where the next send should aim and what
+it should feature.
 
-**Live:** https://edwin-pmm-dashboard.vercel.app · **Version:** 0.5.0 (shown bottom-left of the app)
+**Live:** https://edwin-pmm-dashboard.vercel.app · **Version:** 0.6.0 (shown bottom-left of the app)
 
 ## Status
 
-The dashboard runs on either of two data sources, switched with the **Live / Sample** toggle at the
-bottom of the left rail:
+v0.6.0 is five pages built on the weekly 2026/27 sources:
 
-| Mode | What it shows |
-|---|---|
-| **Sample** | Seeded synthetic data. Illustrative only — must not be quoted as Edwin performance. It exercises every view, including the ones real data cannot fill yet. |
-| **Live** | The real Edwin exports, and nothing else, one source per school year. **2025/26:** the weekly usage rollup (48 weeks, Aug 2025 → Jun 2026) and the Pardot / YesWare campaign sheet (57 campaigns). **2026/27:** the province's weekly report for EDU, from October 2026. Password protected. |
+| Page | Question | Reads |
+|---|---|---|
+| **Overview** (`/`) | How is Edwin doing this year, and when did marketing send something? | Power BI, Ministry report, campaign exports |
+| **Campaigns** (`/campaigns`, `/campaigns/:id`) | Did this send move anything? | All five sources |
+| **Boards** (`/boards`) | Where should the next send aim? | Power BI board file, CST return-rate tracker |
+| **Subjects** (`/subjects`) | What should the next send feature? | Power BI subject usage, Ministry report tabs 3 and 4 |
+| **Data Import** (`/data`) | The weekly update: load, add by hand, check, publish | Everything |
 
-On Live, the weekly-active trend, **new logged-in teachers per week** (differenced from the
-cumulative login count), all 57 campaigns with their real channel metrics, campaign drill-downs, the
-timeline and the calendar all work. In **2026/27**, from the province's weekly report: the share of
-licensed teachers active and logged in so far this year, new logins and newly active teachers per
-week, and the **Board Uptake** page (Product Marketing view). Its figures are running totals for the
-year, so it has no weekly-active count. The two years are kept apart on purpose — the pilot and the
-province-wide rollout are different populations — so 26/27 has no dotted 25/26 line. Three things do
-not work, and the dashboard says so in place rather than showing a zero:
+Overview, Boards and Subjects have an **Ontario / Alberta / Canada** switch, and each send is judged
+in the region it went to. Power BI is exported once per region; the Ministry report and CST's tracker
+are Ontario only, so the panels built on them show for Ontario (and, for board switch-ons, Canada).
 
-- **No seasonal adjustment.** Neither year has a comparable prior year: 25/26 is the only year of
-  the pilot, and 26/27 is kept apart from it.
-- **No active-teacher rate, OKR gauges or activation funnel.** 25/26's only denominator is a
-  cumulative ever-logged-in count, which is not a licence count; 26/27 has licensed teachers but no
-  weekly or monthly active count to divide.
-- **No segment views.** The usage export is platform-wide.
+The v0.5.0 pages (Executive Overview, Marketing Performance, Campaign Impact, Activity Timeline,
+Campaign Calendar, Adoption & Engagement, Segments, Board Uptake) are gone; their old paths redirect
+to the page that replaced them. The Leadership / Product Marketing toggle and the global date filter
+bar are gone too. The 25/26 attribution engine and `null-test` stay in the code, unused by any page.
 
-`HANDOFF.md` is the full reference for the project as it stands; `HANDOFFV2.md` and `HANDOFFV3.md` record how
-it got there. `docs/DATA-REQUIREMENTS.md` is the ask for the BI team.
+**Sample** mode has none of the weekly sources, so every page shows "Switch to Live to see this".
+
+`HANDOFF.md` is the reference for the codebase up to v0.5.0; `HANDOFFV6.md` (the v0.6.0 brief) and
+`HANDOFFV7.md` (decisions and Milestones 1–2) record v0.6.0. `docs/DATA-REQUIREMENTS.md` is the ask for
+the BI team.
 
 ## Stack
 
 React 18 · TypeScript · Vite · Tailwind v4 · Recharts · Zustand · React Router · PapaParse ·
-react-day-picker · one Vercel function with Vercel Blob for Live data
+one Vercel function with Vercel Blob for Live data
 
 ## Live and Sample
 
@@ -47,17 +44,15 @@ react-day-picker · one Vercel function with Vercel Blob for Live data
   remembered per browser. On phones it sits at the start of the top section nav.
 - **Viewing Live.** The first switch to Live asks for the shared Live password, which is then
   remembered in that browser. Until real data has loaded, Live shows a locked, loading or
-  "nothing published" state in place of every page — it never renders the synthetic data underneath.
-- **Updating Live.** **Data Import** (`/data`) has three collapsible routes in: **Load your Edwin
-  exports** (this year's weekly report for EDU, the 25/26 `.md` rollup and the campaign sheet, as
-  they are kept — with **Keep the rest from Live**, the weekly update is one file pick), **Manual data** (loads what
-  Live holds — weekly usage, campaigns, releases — so rows can be changed, added or removed by hand
-  without a file), and **Load generic CSV** (the Power BI contract, with templates). Each ends in the
-  same validation report, then either:
-  - **Preview in this tab** — the dashboard uses the files in this tab only. Nothing is uploaded; it
-    survives a reload and is discarded when the tab closes. Choosing Sample or Live ends it.
-  - **Publish as Live** — enter the publish password and the parsed exports replace what Live shows
-    for everyone.
+  "nothing published" state in place of every page. It never renders the synthetic data underneath.
+- **Updating Live.** **Data Import** (`/data`) takes the weekly files (Power BI per region, the
+  Ministry report, Ken's return-rate tracker, the Pardot and Yesware exports, the onboarding drip),
+  sorts each to its source by layout and file name, lets you add a week, a send or a day off by hand,
+  and lists what it checked. Then either:
+  - **Preview in this tab**: the dashboard uses the files in this tab only. Nothing is uploaded; it
+    survives a reload and is discarded when the tab closes.
+  - **Publish as Live**: enter the publish password and the files join what Live already holds.
+  The 25/26 loaders, the manual editor and the generic CSV route are under **Advanced**.
 - **Where the data lives.** This repository is public, so real Edwin figures are never committed or
   bundled. Published data is one private Vercel Blob object (`live/edwin-live.json`), read only by
   `api/live.ts` with the function's server-side store credentials and returned only for the correct password.
@@ -67,69 +62,49 @@ react-day-picker · one Vercel function with Vercel Blob for Live data
 1. In the Vercel project, **Storage → Create → Blob**, choose **private** access, and connect it to
    this project. That adds `BLOB_STORE_ID` (older stores add `BLOB_READ_WRITE_TOKEN` instead).
 2. **Settings → Environment Variables**, for Production and Preview:
-   - `LIVE_VIEW_PASSWORD` — shared with anyone who should see Live
-   - `LIVE_PUBLISH_PASSWORD` — kept by the owner; allows replacing Live data
-3. Redeploy, open `/data`, load the two exports, and **Publish as Live**.
+   - `LIVE_VIEW_PASSWORD`: shared with anyone who should see Live
+   - `LIVE_PUBLISH_PASSWORD`: kept by the owner; allows replacing Live data
+3. Redeploy, open `/data`, load the weekly files, and **Publish as Live**.
 
 Until this is done, Live reports that it is not configured.
 
-## School years, dates and the dotted line
+## How a send is judged
 
-- **School year** (2025/26 · 2026/27, plus 2024/25 on Sample) scopes every page. A school year runs
-  Aug 1 → Jun 30. It defaults to the current school year and is remembered per browser.
-- **Dates** opens a calendar with presets — Last 30 days, Last 90 days, Whole school year — or a
-  custom start and end day. Only days the dashboard can show are selectable: nothing before the data
-  starts, after a past year's last published day, or after today.
-- **Compare before/after** (1 week · 2 weeks · 30 days) is how many days either side of each send
-  are compared.
-- **The dotted line** on every trend is the same week last school year (364 days back, ±3-day
-  smoothed). It is drawn on its own when this year has no data yet, so last year's shape is visible
-  ahead of time. Where no prior year exists (2025/26 on Live) there is no dotted line, and none is
-  drawn under 2026/27 either: each school year on Live is its own source, and the 25/26 pilot is not
-  a comparable last year for the province-wide rollout.
-- KPIs report as of the last day of the selected dates. Campaign tables, the calendar and timeline
-  markers list only campaigns sent in those dates.
-- Every date carries its year ("Sep 10, 2025"; chart axes "Sep 10 '25").
+The ⓘ beside Overview's "Recent sends" and the Campaigns verdict explains this in the app.
 
-## Reviewer walkthrough
+- The measure is teachers active in the send's Power BI week (Sunday to Saturday) as a **share of
+  logged-in teachers**, so new logins as boards come on aren't read as the send working.
+- **Expected** is the mean share of the three ordinary school weeks before. Weeks with a holiday, PA
+  day or break, summer weeks and unfinished weeks are skipped.
+- The logged-in count for a week is the Power BI board file exported that week, else (Ontario only)
+  the Ministry report's count for that week. One source per verdict, never carried forward.
+- **No clear change** is inside the usual week-to-week wobble. **Can't tell** means a board was
+  switched on, a holiday fell in the week, fewer than three ordinary weeks came before, a week has no
+  logged-in count, or the week isn't finished.
+- It is a before-and-after comparison, not a controlled test.
 
-Open the [live dashboard](https://edwin-pmm-dashboard.vercel.app). It lands on the **Executive
-Overview**. Three controls shape everything: **Live / Sample** (bottom-left), the **Leadership /
-Product Marketing** toggle (top right — Leadership is the 30-second read; Product Marketing unlocks
-the operating detail), and the **global filter bar** (school year, dates, compare before/after, and
-province / grade / subject where the source has them). The **Methodology** button in the strip explains how
-every figure is gated, and the strip itself states what the active source can and cannot support.
+## Develop
 
-Start on **Sample** to see the full method, then switch to **Live** to see what real data supports.
+```bash
+npm install
+npm run dev              # http://localhost:5173 (Sample and Preview only)
+npm run typecheck        # tsc --noEmit, app and api/
+npm run build            # layer check + typecheck + production build
+npm run parse-test       # parsers, page models and planted scenarios on synthetic fixtures
+npm run null-test        # 25/26 attribution false-positive regression gate
+npm run check:layers     # fails if the generator is reachable above /data
+npm run export-sample    # write synthetic data as CSV, re-import, round-trip test
+npm run gen:requirements # regenerate docs/DATA-REQUIREMENTS.md from the CSV schema
+```
 
-1. **Executive Overview** (`/`). North-star *Active teacher rate* plus WAU, Adoption, Retention and a
-   caveated *Campaign-associated* card, each with an ⓘ giving its definition, calculation and
-   limitation. The **Marketing impact** chart shows the metric (solid), the same week last school year
-   (dotted) and the gap between them, plus **new logged-in teachers** on the right-hand axis so
-   spikes after a send are visible. Click a ▲ campaign marker to drill in.
-2. **Marketing Performance** (`/marketing`, PMM view). Sortable campaign table with durability
-   verdicts — **sustained, faded, spike or insufficient**, each decided on the week's own uncertainty
-   band — and a channel roll-up.
-3. **Campaign Impact** (`/campaign/:id`). Before vs. after with uncertainty (1 week / 2 weeks / 30 days) and a chart of
-   the same window against last school year,
-   **targeted segment vs. rest of platform** (explicitly *not* a control), week-over-week cohort
-   progression, and one gated interpretation sentence. Compare a broad campaign with a narrow one to
-   see the minimum-sample gate and the "needs a randomised holdout" state.
-4. **Activity Timeline** (`/timeline`) and **Campaign Calendar** (`/calendar`). Campaign and release
-   markers on a shared axis with selectable metric lanes, and the same activity month by month.
-5. **Adoption & Engagement** (`/adoption`). J1–J5 activation funnel, Day-7 (70%) and monthly-active
-   (50%) OKR gauges, feature adoption — modelled from aggregate data. On Live these report
-   unavailable, naming the missing seat count and event data.
-6. **Segments** (`/segments`, PMM view). Segment comparison and opportunity ranking, with small cells
-   gated to *insufficient data*. On Live this reports that the export is platform-wide.
-7. **Data Import** (`/data`). Three collapsible routes in — Edwin exports, Manual data, generic CSV —
-   each ending in the validation report with Preview and Publish (see above).
+`npm run dev` has no serverless functions, so Live reports that the service is not running. To check
+real files locally, load them on Data Import and use **Preview**. To use Live locally, run
+`vercel dev` with the project linked and its environment variables pulled (`vercel env pull`).
 
-**What to look for.** The dashboard never asserts causation, never shows a raw change wearing an
-adjusted label, and hides underpowered or unsupported figures rather than show a misleading number —
-every suppressed figure says why. It is deliberately quiet. The synthetic data is deliberately mixed
-(one real sustained lift, one high-CTR campaign with no product impact, movements that are pure
-seasonality), so not every campaign looks good. If one did, the data would be wrong.
+`scripts/fixtures` holds made-up files in the exact layouts of the real exports
+(`scripts/make-fixtures.cjs` writes them). Never add a real export there: the repo is public.
+
+Bump `version` in `package.json` for each release; the sidebar footer reads it at build time.
 
 ## Layered architecture
 
@@ -143,45 +118,17 @@ api/
 src/
   lib/         pure date arithmetic and school-year helpers
   theme/       Phia design tokens (colours, type, shadows)
-  data/        THE SWAP POINT — the DataSource contract and its implementations
-    source.ts     src() / setSource() — the only door to data
+  data/        THE SWAP POINT: the DataSource contract and its implementations
+    source.ts     src() / setSource(), the only door to data
     synthetic.ts  the seeded generator, wrapped (Sample)
     live.ts       client for /api/live (Live)
-    file/         CSV / markdown / .xlsx parsing, validation, session persistence
-  analytics/   KPI calc, seasonal adjustment, gating, attribution, insight rules,
-               reporting period (school years, evalDate)
-  state/       Zustand: global filters, and the data-source mode + version signal
-  components/  Layout shell, Live/Sample toggle, Live gate, date picker, KPI cards, charts,
-               manual data editor, tables, states
-  pages/       Overview · Marketing Performance · Campaign Impact · Timeline ·
-               Adoption · Segments · Calendar · Data Import
+    file/         parsers for every weekly file, merging, validation, session persistence
+  analytics/   impact.ts (sends, regions, Overview), reach.ts (Boards), subjects.ts (Subjects),
+               importChecks.ts / importView.ts (Data Import); the 25/26 engine is kept beside them
+  state/       Zustand: the data-source mode + version signal, school year
+  components/  Layout shell, Live/Sample toggle, Live gate, region switch, how-we-judge explainer
+  pages/       Overview · Campaigns · Boards · Subjects · Data Import
 ```
-
-Sample, Live and Preview are all `DataSource` implementations built by the same loaders, so a page
-cannot tell which one it has — Live and a preview of the same files behave identically.
-
-## Develop
-
-```bash
-npm install
-npm run dev              # http://localhost:5173 — Sample and Preview only
-npm run typecheck        # tsc --noEmit, app and api/
-npm run build            # layer check + typecheck + production build
-npm run null-test        # attribution false-positive regression gate
-npm run check:layers     # fails if the generator is reachable above /data
-npm run export-sample    # write synthetic data as CSV, re-import, round-trip test
-npm run gen:requirements # regenerate docs/DATA-REQUIREMENTS.md from the CSV schema
-```
-
-`npm run dev` has no serverless functions, so Live reports that the service is not running. To use
-Live locally, run `vercel dev` with the project linked and its environment variables pulled
-(`vercel env pull`).
-
-`npm run null-test` is the regression gate for any analytics change. It sweeps launch dates in a
-campaign-free window where the true effect is zero and fails if the "material" rate exceeds 5%, and
-its output is byte-stable — a diff means the behaviour changed. Run it before and after.
-
-Bump `version` in `package.json` for each release; the sidebar footer reads it at build time.
 
 ## Design system
 

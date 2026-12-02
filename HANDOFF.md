@@ -1,5 +1,7 @@
 # Edwin PMM Dashboard — Project Handoff
 
+> **v0.6.0 (Dec 2026):** this file describes the codebase up to v0.5.0. For v0.6.0 (five pages, regions, the weekly sources) read `HANDOFFV6.md`, `HANDOFFV7.md` and `HANDOFFV8.md`, and the README.
+
 **Owner:** Justin Quan, Product Marketing Manager, Nelson Education
 **Last updated:** November 16, 2026 · **Version:** 0.5.0
 **Status:** **Live on real Edwin data**, password protected. A Live / Sample toggle switches the whole dashboard between the published exports and the seeded synthetic demo. Live holds **one source per school year**: 2025/26 from the weekly usage rollup (48 weeks) and 57 Pardot / YesWare campaigns, and 2026/27 from the province's weekly report for EDU, with a **Board Uptake** page. The two years are deliberately never joined — see "2026/27: the province's weekly report".

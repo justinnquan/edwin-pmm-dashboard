@@ -1,6 +1,6 @@
 /* ===========================================================================
    /state — GLOBAL FILTER / VIEW STORE
-   Holds the filters, view mode, and selected campaign so every page shares
+   Holds the school year, dates and filters so every page shares
    the same global state.
 
    Dates are a school year plus a range inside it. The range is always kept
@@ -14,11 +14,9 @@ import { addDays, fromIso, iso, schoolYearBounds, schoolYearOf, todayIso } from 
 import { availableYears, setEvalDate, yearWindow } from "../analytics/period";
 import { selectFor, src } from "../data/source";
 
-export type View = "Leadership" | "Product Marketing";
 export type Preset = "30" | "90" | "year" | "custom";
 
 export interface FilterState {
-  view: View;
   schoolYear: string; // e.g. "2026/27"
   preset: Preset;
   from: string; // ISO, inclusive
@@ -111,7 +109,6 @@ function initial() {
 }
 
 export const useFilters = create<FilterState>((set, get) => ({
-  view: "Leadership",
   ...initial(),
   win: 7,
   metric: fitMetric("wau"),
