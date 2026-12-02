@@ -3,7 +3,7 @@
 **Owner:** Justin Quan, Product Marketing Manager, Nelson Education
 **Covers:** the session of 1 December 2026: the regular weekly pull, regions, and **Milestone 3** (v0.6.0 complete)
 **Companion to:** `HANDOFFV6.md` (the v0.6.0 brief), `HANDOFFV7.md` (decisions, Milestones 1–2), `HANDOFF.md` (the codebase as of v0.5.0)
-**Status:** v0.6.0 built on `feat/simplify-v06`. Committed locally: regions `38c5bac`, Milestone 3 `2e612ad`. **Nothing pushed.**
+**Status:** v0.6.0 built on `feat/simplify-v06`. Committed locally: regions `ede4666`, Milestone 3 `92842c8`. **Nothing pushed.**
 
 ---
 
@@ -12,8 +12,9 @@
 1. **The repo is public.** Never commit a real Edwin figure, a real export, or a link that opens real data. Real
    files live under `C:\Users\quanj\Downloads` and are read only by throwaway scripts in the session scratchpad,
    printing counts and checks, never figures. Fixtures (`scripts/fixtures`) are made up.
-2. **Don't push** until Justin says so. Before any push, Ken's tracker share link must be dealt with: it sits in
-   commit `d3ad732` (`HANDOFFV6.md` at the time). Squash it out of history or get Justin's and Ken's OK.
+2. **Don't push** until Justin says so. Ken's tracker share link is **out of history** (2 Dec 2026): the commit that
+   held it was rewritten and every later commit rebuilt, so all commit IDs from HANDOFFV6 on changed (see
+   "Commit IDs after the history rewrite" below). Older handoffs still quote the old IDs.
 3. **Real one-off sends (Pardot / Yesware) are still on hold.** Pages read well with zero sends.
 4. Gates: `npm run typecheck`, `npm run check:layers`, `npm run parse-test`, `npm run build`; `npm run null-test`
    output must not change.
@@ -33,13 +34,13 @@
 
 ## What was built
 
-### Dec 1 importer fixes (commit `38c5bac`, with the regions)
+### Dec 1 importer fixes (commit `ede4666`, with the regions)
 - `data/file/cst.ts` reads Ken's count layout; `detect.ts` recognises the set-aside CST files and the Power BI
   accounts layout (`pbi-other`).
 - A stray backspace byte in the French board-name regex (`importChecks.ts`) is fixed; French boards no longer
   show as unmatched.
 
-### Regions (commit `38c5bac`)
+### Regions (commit `ede4666`)
 - `Region` / `SendRecord.region` / `DataSource.powerbiRegions` in `schema.ts`; per-region parsing and Canada pairing
   in `data/file/weekly.ts`; merging in `merge.ts`.
 - `analytics/impact.ts`: `regionData(d, region)` (a source seen from one region), `regionsWithData`, `regionOf`;
@@ -48,7 +49,7 @@
 - `components/RegionSwitch.tsx`; region pickers on the send forms; the Data Import Power BI card lists all nine
   region files; region findings in the Check list.
 
-### Milestone 3 (commit `2e612ad`)
+### Milestone 3 (commit `92842c8`)
 - **Boards** (`/boards`, `pages/Boards.tsx`, `analytics/reach.ts`): tiles, the twelve boards furthest short,
   a histogram by share logged in, "Worth knowing" notes (licences vs classroom teachers, boards not set up yet,
   where return rates come from, boards left out), and a sortable table with CST's 20-day return rate and success
@@ -77,10 +78,31 @@
 
 ## Open items
 
-- **Push and deploy** when Justin says so, after Ken's link is out of history. Then Publish on Live with the
+- **Push and deploy** when Justin says so. Then Publish on Live with the
   Dec 1 pull ("Keep the rest from Live").
 - **Alberta board file** in the weekly pull.
 - The Ministry report's French levels have course counts (tab 3) but no teacher totals (tab 4); Subjects shows "—".
 - Real Pardot / Yesware sends, when Justin is ready.
 - July outside every school year (backlog, unchanged).
 - Optional: detect board switch-ons from successive Power BI board files if the Ministry report stops.
+
+## Commit IDs after the history rewrite (2 Dec 2026)
+
+Ken's tracker share link was in `HANDOFFV6.md` in the HANDOFFV6 commit. That one line was replaced with "held by
+Justin, not written here" (`git filter-branch --index-filter`), every later commit was rebuilt on top, and the old
+objects were purged (`reflog expire`, `gc --prune=now`); no object in the repo holds the link. The newest code is
+identical. `main` (`fef2438`, on GitHub) and everything before the HANDOFFV6 commit kept their IDs.
+
+| Old | New | Commit |
+|---|---|---|
+| `d3ad732` | `52a8875` | HANDOFFV6 (also the `checkpoint-pre-v06` tag and `feat/edu-2627`) |
+| `0e90219` | `82371e3` | Milestone 1 |
+| `2a8f79b` | `0db3dbe` | HANDOFFV7 |
+| `40363fb` | `6f3a758` | Refuse engagement-program drip |
+| `7910231` | `7f75a55` | HANDOFFV7 denominator decision |
+| `b2043e9` | `6d3b7f7` | Milestone 2 |
+| `38c5bac` | `ede4666` | Regions + Dec 1 importer fixes |
+| `2e612ad` | `92842c8` | Milestone 3 |
+| `6d40384` | `9f462a5` | HANDOFFV8 commit note |
+| `d187415` | `657c2f1` | Region switch first |
+| `5b85ac9` | `dac1ff2` | Region switch on its own line |
