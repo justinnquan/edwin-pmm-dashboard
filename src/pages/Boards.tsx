@@ -54,7 +54,9 @@ export default function Boards() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap gap-3 items-center justify-between">
+      {/* The region switch comes first so it never moves when a region shows fewer chips. */}
+      <div className="flex flex-wrap gap-3 items-center">
+        <RegionSwitch value={region} available={available} onChange={setRegion} />
         <div className="flex flex-wrap gap-3 items-center">
           <span style={{ fontFamily: T.fontUI, fontSize: 13, color: T.soft }}>Compare logged-in teachers with</span>
           <div role="tablist" aria-label="Compare against" className="flex rounded-md p-0.5" style={{ background: T.subtle, border: `1px solid ${T.border}` }}>
@@ -92,7 +94,6 @@ export default function Boards() {
             Board file: {v.asOf ? fmtShort(v.asOf) : "not loaded"}
           </span>
         </div>
-        <RegionSwitch value={region} available={available} onChange={setRegion} />
       </div>
 
       <div className="grid gap-4" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))" }}>

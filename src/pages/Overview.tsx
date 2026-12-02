@@ -60,7 +60,9 @@ export default function Overview() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap gap-3 items-center justify-between">
+      {/* The region switch comes first so it never moves when a region shows fewer chips. */}
+      <div className="flex flex-wrap gap-3 items-center">
+        <RegionSwitch value={region} available={available} onChange={setRegion} />
         <div className="flex flex-wrap gap-2 items-center">
           {asOf.map((a) => (
             <span key={a.label} className="rounded-md" style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft, padding: "6px 10px", background: T.subtle }}>
@@ -68,7 +70,6 @@ export default function Overview() {
             </span>
           ))}
         </div>
-        <RegionSwitch value={region} available={available} onChange={setRegion} />
       </div>
 
       <Funnel f={f} region={region} />
