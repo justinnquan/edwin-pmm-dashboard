@@ -23,8 +23,8 @@ import { YOY_LAG, BASELINE_SMOOTH } from "../../analytics/constants";
 import { daysBetween, fromIso } from "../../lib/dates";
 import { DAILY_FACTS, CAMPAIGNS_TABLE, CAMPAIGN_REACH, RELEASES_TABLE } from "./schema";
 import type { EduFiles } from "./edu";
-import type { ManualInputs, Stamped } from "./weekly";
-import type { SendRecord } from "../schema";
+import type { ManualInputs, PbiFiles, Stamped } from "./weekly";
+import type { OtherRegion, SendRecord } from "../schema";
 
 const METRICS: Metric[] = [
   "wau",
@@ -133,7 +133,10 @@ export interface InputFiles {
   /** Power BI, teachers only. Active Users carries the whole year, so only
       the newest is kept; board and subject files are snapshots with no date
       of their own, so every one is kept, stamped with its export date. */
-  powerbi?: { active?: Stamped; boards?: Stamped[]; subjects?: Stamped[] };
+  powerbi?: PbiFiles;
+  /** Power BI's Alberta and Canada exports (`powerbi` above is Ontario).
+      Same layouts; told apart by the region in the file name. */
+  powerbiRegions?: Partial<Record<OtherRegion, PbiFiles>>;
   /** CST tracker downloads, by export date. Capped on publish. */
   cst?: Stamped[];
   /** One-off sends, parsed (the user edits them) — from exports and by hand. */

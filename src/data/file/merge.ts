@@ -19,7 +19,8 @@
 =========================================================================== */
 import type { CalendarEvent, ManualWeek, SendRecord } from "../schema";
 import type { InputFiles } from "./load";
-import type { ManualInputs, Stamped } from "./weekly";
+import { OTHER_REGIONS, type ManualInputs, type PbiFiles, type Stamped } from "./weekly";
+import type { OtherRegion } from "../schema";
 
 /** Snapshots by export date; `fresh` replaces a same-date one in `base`. */
 export function unionStamped(base: readonly Stamped[] = [], fresh: readonly Stamped[] = []): Stamped[] {
@@ -51,16 +52,24 @@ export function unionSends(base: readonly SendRecord[] = [], fresh: readonly Sen
   return m.size ? [...m.values()] : undefined;
 }
 
+/** One region's Power BI: the newer Active Users, snapshots appended. */
+function mergePbi(pb: PbiFiles = {}, pf: PbiFiles = {}): PbiFiles | undefined {
+  const active = newer(pb.active, pf.active);
+  const boards = unionStamped(pb.boards, pf.boards);
+  const subjects = unionStamped(pb.subjects, pf.subjects);
+  return active || boards.length || subjects.length
+    ? { active, boards: nonEmpty(boards), subjects: nonEmpty(subjects) }
+    : undefined;
+}
+
 /** `fresh` (this week's loads and edits) onto `base` (what Live holds). */
 export function mergeInputs(fresh: InputFiles, base: InputFiles | null): InputFiles {
   if (!base) return { ...fresh, schema: 2 };
-  const pb = base.powerbi ?? {};
-  const pf = fresh.powerbi ?? {};
-  const powerbi = {
-    active: newer(pb.active, pf.active),
-    boards: unionStamped(pb.boards, pf.boards),
-    subjects: unionStamped(pb.subjects, pf.subjects),
-  };
+  const regions: Partial<Record<OtherRegion, PbiFiles>> = {};
+  for (const r of OTHER_REGIONS) {
+    const m = mergePbi(base.powerbiRegions?.[r], fresh.powerbiRegions?.[r]);
+    if (m) regions[r] = m;
+  }
   const usageFresh = !!fresh.dailyFacts;
   const campFresh = !!fresh.campaigns;
   return {
@@ -77,14 +86,8 @@ export function mergeInputs(fresh: InputFiles, base: InputFiles | null): InputFi
       reach: fresh.reach ? fresh.parsed?.reach : base.parsed?.reach,
       releases: fresh.releases ? fresh.parsed?.releases : base.parsed?.releases,
     },
-    powerbi:
-      powerbi.active || powerbi.boards.length || powerbi.subjects.length
-        ? {
-            active: powerbi.active,
-            boards: powerbi.boards.length ? powerbi.boards : undefined,
-            subjects: powerbi.subjects.length ? powerbi.subjects : undefined,
-          }
-        : undefined,
+    powerbi: mergePbi(base.powerbi, fresh.powerbi),
+    powerbiRegions: Object.keys(regions).length ? regions : undefined,
     cst: nonEmpty(unionStamped(base.cst, fresh.cst)),
     sends: fresh.sends ?? base.sends,
     drip: nonEmpty(unionStamped(base.drip, fresh.drip)),
@@ -116,6 +119,19 @@ export function fitForPublish(input: InputFiles): { input: InputFiles; dropped: 
   if (out.powerbi) {
     out.powerbi.boards = cap(out.powerbi.boards, SNAPSHOT_KEEP, "Power BI board snapshots");
     out.powerbi.subjects = cap(out.powerbi.subjects, SNAPSHOT_KEEP, "Power BI subject snapshots");
+  }
+  if (out.powerbiRegions) {
+    const regions: Partial<Record<OtherRegion, PbiFiles>> = {};
+    for (const r of OTHER_REGIONS) {
+      const p = out.powerbiRegions[r];
+      if (!p) continue;
+      regions[r] = {
+        ...p,
+        boards: cap(p.boards, SNAPSHOT_KEEP, `Power BI ${r} board snapshots`),
+        subjects: cap(p.subjects, SNAPSHOT_KEEP, `Power BI ${r} subject snapshots`),
+      };
+    }
+    out.powerbiRegions = regions;
   }
   let n = 0;
   while (JSON.stringify(out).length > PUBLISH_BUDGET && (out.cst?.length ?? 0) > 1) {

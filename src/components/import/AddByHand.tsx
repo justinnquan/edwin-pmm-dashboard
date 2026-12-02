@@ -7,7 +7,8 @@
 import { useState } from "react";
 import { T } from "../../theme/tokens";
 import { Card, Chip, fieldStyle } from "../primitives";
-import type { Audience, CalendarEvent, ManualWeek, SendRecord, SendTool } from "../../data/schema";
+import type { Audience, CalendarEvent, ManualWeek, Region, SendRecord, SendTool } from "../../data/schema";
+import { REGIONS, REGION_LABEL } from "../../analytics/impact";
 import { AUDIENCES, AUDIENCE_LABEL, type WeekRowView } from "../../analytics/importView";
 import { int } from "../../analytics/format";
 import { fmtShort } from "../../lib/dates";
@@ -96,10 +97,10 @@ function WeekForm({ weeks, onWeek }: { weeks: WeekRowView[]; onWeek: (w: ManualW
   const [err, setErr] = useState<string | null>(null);
   const fields: [keyof typeof blank, string, string, string][] = [
     ["week", "Week starting (Sunday)", "date", "Power BI week"],
-    ["wau", "Weekly active teachers", "text", "Power BI · Active Users"],
-    ["activeYtd", "Active this school year", "text", "Power BI · Active Users"],
-    ["loggedIn", "Logged-in teachers", "text", "Power BI · Board Licensing"],
-    ["classroomTeachers", "Classroom teachers", "text", "Power BI · Board Licensing"],
+    ["wau", "Weekly active teachers", "text", "Power BI · Active Users (Ontario)"],
+    ["activeYtd", "Active this school year", "text", "Power BI · Active Users (Ontario)"],
+    ["loggedIn", "Logged-in teachers", "text", "Power BI · Board Level Data (Ontario)"],
+    ["classroomTeachers", "Classroom teachers", "text", "Power BI · Board Level Data (Ontario)"],
   ];
   const add = () => {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(f.week)) return setErr("Choose the Sunday the week starts.");
@@ -210,7 +211,7 @@ function WeekForm({ weeks, onWeek }: { weeks: WeekRowView[]; onWeek: (w: ManualW
 }
 
 function SendForm({ courses, boards, onSend }: { courses: string[]; boards: string[]; onSend: (s: SendRecord) => void }) {
-  const blank = { date: "", name: "", tool: "Webinar" as SendTool, audience: "" as Audience | "", boards: [] as string[], course: "", delivered: "", opened: "", clicked: "" };
+  const blank = { date: "", name: "", tool: "Webinar" as SendTool, region: "ontario" as Region, audience: "" as Audience | "", boards: [] as string[], course: "", delivered: "", opened: "", clicked: "" };
   const [f, setF] = useState(blank);
   const [err, setErr] = useState<string | null>(null);
   const add = () => {
@@ -223,6 +224,7 @@ function SendForm({ courses, boards, onSend }: { courses: string[]; boards: stri
       name: f.name.trim(),
       tool: f.tool,
       date: f.date,
+      region: f.region,
       audience: f.audience || undefined,
       boards: f.audience === "chosen-boards" ? f.boards : undefined,
       featuredCourse: f.course || undefined,
@@ -251,6 +253,16 @@ function SendForm({ courses, boards, onSend }: { courses: string[]; boards: stri
           <select value={f.tool} onChange={(e) => setF({ ...f, tool: e.target.value as SendTool })} style={sel}>
             {TOOLS.map((t) => (
               <option key={t}>{t}</option>
+            ))}
+          </select>
+        </label>
+        <label className="flex flex-col gap-1" style={label}>
+          Region
+          <select value={f.region} onChange={(e) => setF({ ...f, region: e.target.value as Region })} style={sel}>
+            {REGIONS.map((r) => (
+              <option key={r} value={r}>
+                {REGION_LABEL[r]}
+              </option>
             ))}
           </select>
         </label>

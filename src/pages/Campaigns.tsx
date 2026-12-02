@@ -17,9 +17,10 @@ import { int } from "../analytics/format";
 import {
   DENOM_LABEL,
   allSends,
+  regionOf,
+  REGION_LABEL,
   sendDetail,
-  weekOf,
-  weeksAround,
+  sendWeeks,
   weeklySource,
   type AroundWeek,
   type SendDetail,
@@ -42,7 +43,7 @@ export default function Campaigns() {
   const pickId = id ? decodeURIComponent(id) : rows[0]?.send.id;
   const detail = useMemo(() => (d && pickId ? sendDetail(pickId, d) : null), [d, pickId]);
   const around = useMemo(
-    () => (d && detail?.send.date ? weeksAround(weekOf(detail.send.date), d) : []),
+    () => (d && detail ? sendWeeks(detail.send, d) : []),
     [d, detail]
   );
   if (!d) return <NoWeeklyData page="Campaigns" />;
@@ -86,7 +87,7 @@ export default function Campaigns() {
                       color: on ? T.surface : T.ink,
                     }}
                   >
-                    {r.send.name} · {r.send.date ? short(r.send.date) : "no date"}
+                    {r.send.name} · {REGION_LABEL[regionOf(r.send)]} · {r.send.date ? short(r.send.date) : "no date"}
                   </button>
                 );
               })}
@@ -112,7 +113,9 @@ export default function Campaigns() {
           "Expected" is the share of logged-in teachers active in the three ordinary school weeks before the send, with holiday,
           PA-day and break weeks skipped. A week well above it is a good sign, but not proof: usage moves on its own, and other
           things happen in the same week. "Can't tell" means a board was switched on, a day off fell in the send week, too few
-          ordinary weeks came before it, or the week isn't finished. Holding back a random 10% of a send, or matching clicks to
+          ordinary weeks came before it, or the week isn't finished. Each send is judged in its region (Ontario, Alberta or
+          Canada) on that region's Power BI files; the board, course and return-rate checks use Ontario data, so they don't run
+          for an Alberta send. Holding back a random 10% of a send, or matching clicks to
           logins, would turn this into a measured result.
         </p>
       </section>
@@ -126,6 +129,7 @@ function SendPanel({ detail, around }: { detail: SendDetail; around: AroundWeek[
   const meta = [
     send.date ? fmtShort(send.date) : "No date",
     send.tool,
+    REGION_LABEL[regionOf(send)],
     send.audience ? (send.audience === "chosen-boards" && send.boards?.length ? `${send.boards.length} chosen boards` : AUDIENCE_LABEL[send.audience]) : "Audience not set",
     send.featuredCourse ? `featured ${send.featuredCourse}` : null,
     send.from === "hand" ? "By hand" : null,
@@ -487,7 +491,7 @@ function EverySend({ rows }: { rows: SendRow[] }) {
                         {r.send.name}
                       </Link>
                       <div style={{ fontSize: 13, color: T.muted }}>
-                        {r.send.date ? fmtShort(r.send.date) : "No date"} · {r.send.tool}
+                        {r.send.date ? fmtShort(r.send.date) : "No date"} · {r.send.tool} · {REGION_LABEL[regionOf(r.send)]}
                         {r.send.from === "hand" ? " · By hand" : ""}
                       </div>
                     </td>

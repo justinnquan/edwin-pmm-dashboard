@@ -14,8 +14,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { detectFile } from "../src/data/file/detect";
-import { parseActiveUsers, parsePbiBoards, parseSubjects } from "../src/data/file/powerbi";
-import { parseCst } from "../src/data/file/cst";
+import { parseActiveUsers, parseAnyBoards, parsePbiBoards, parseSubjects, regionFromName } from "../src/data/file/powerbi";
+import { parseWeekly } from "../src/data/file/weekly";
+import { detectCst, parseCst } from "../src/data/file/cst";
 import { parseDrip, parsePardotEmail, parseYeswareStep } from "../src/data/file/campaignExports";
 import { boardKey, matchBoards } from "../src/data/file/boardNames";
 import { eduFromCsvs, parseEdu } from "../src/data/file/edu";
@@ -23,8 +24,11 @@ import { buildInput } from "../src/data/file/input";
 import { fitForPublish, mergeInputs, unionSends } from "../src/data/file/merge";
 import type { InputFiles } from "../src/data/file/load";
 import { schoolCalendar } from "../src/data/schoolCalendar";
-import { nextDue, cardStatus } from "../src/analytics/importChecks";
-import { allSends, dailyReturn, expectation, funnel, overviewWeeks, roomToGrow, sendDetail, sendVerdict, weekOf, weeklySeries, type ImpactData } from "../src/analytics/impact";
+import { nextDue, cardStatus, pbiTotals } from "../src/analytics/importChecks";
+import {
+  allSends, dailyReturn, expectation, returnRate, funnel, overviewWeeks, recentSends, regionData, regionsWithData, roomToGrow,
+  sendDetail, sendVerdict, weekOf, weeklySeries, type ImpactData,
+} from "../src/analytics/impact";
 import type { BoardReport, PowerBiWeek, SendRecord } from "../src/data/schema";
 
 const DIR = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures");
@@ -57,6 +61,10 @@ const DETECT: [string, string, string][] = [
   ["edu-resources.csv", "ministry", "edu-resources"],
   ["cst-latest.csv", "cst", "cst"],
   ["cst-history.csv", "cst", "cst"],
+  ["cst-ken-history.csv", "cst", "cst"],
+  ["cst-ken-boards.csv", "cst", "cst-latest"],
+  ["cst-ken-windows.csv", "cst", "cst-windows"],
+  ["pbi-other.csv", "powerbi", "pbi-other"],
 ];
 for (const [file, card, kind] of DETECT) {
   const d = detectFile(fx(file));
@@ -104,6 +112,21 @@ eq([cl.history, cl.rows.length, cl.rows[0].date, cl.rows[0].d20, cl.rows[0].prof
 eq(cl.unrecognised, ["Mystery Column"], "CST: unrecognised column reported");
 const ch = parseCst(fx("cst-history.csv"), EXPORTED);
 eq([ch.history, ch.rows.length, ch.rows[0].date], [true, 24, "2026-11-02"], "CST history: one row per board per day");
+
+{
+  // The tracker's own download: counts, and rates by the tracker's rule.
+  const kh = parseCst(fx("cst-ken-history.csv"), "2026-12-01");
+  eq([kh.history, kh.counts, kh.unrecognised, kh.rows.length, kh.rows[0].date], [true, true, [], 12, "2026-11-23"], "CST download: history with counts, every column read, dated by its own date column");
+  const r0 = kh.rows[0];
+  eq([r0.d1, r0.d20, r0.sinceAug1], [undefined, undefined, undefined], "CST download: counts never land in the rate fields");
+  ok(r0.n1 != null && r0.nAug1 != null && r0.ever === 520 && r0.accounts === 700, "CST download: counts kept as counts");
+  ok(Math.abs(returnRate(r0, 20)! - r0.n20! / r0.nAug1!) < 1e-9, "returnRate: count ÷ seen since Aug 1");
+  eq(returnRate({ board: "x", date: "d", classrooms: 100, n5: 90, nAug1: 300 }, 5), 0.9, "returnRate: base capped at classroom teachers");
+  eq(returnRate({ board: "x", date: "d", classrooms: 100, n5: 150, nAug1: 300 }, 5), 1, "returnRate: rate capped at 100%");
+  eq(returnRate({ board: "x", date: "d", d5: 0.3 }, 5), 0.3, "returnRate: older rate layout used as given");
+  eq(returnRate({ board: "x", date: "d", n5: 3 }, 5), null, "returnRate: no base, no rate");
+  ok(!detectCst(fx("cst-ken-boards.csv")), "CST per-board file is not loaded as history (its day isn't in the file)");
+}
 
 /* --- Board names -------------------------------------------------------------- */
 ok(boardKey("Toronto Catholic District School Board") !== boardKey("Toronto District School Board"), "Board key keeps Catholic and public apart");
@@ -331,6 +354,87 @@ eq(cardStatus(null, EXPORTED, true), "Optional", "Card: nothing loaded on an opt
   ok(r.daily && Math.abs(r.daily.after! - 0.13) < 1e-9 && Math.abs(r.daily.before! - 0.1) < 1e-9, "Daily: weighted return rate before and after");
   const far = dailyReturn({ id: "y", name: "y", tool: "Pardot", date: "2026-10-01", delivered: 1, extra: {}, from: "hand" }, dd);
   eq(far.daily, null, "Daily: tracker days weeks away from the send aren't used");
+}
+
+/* --- Regions: Ontario, Alberta, Canada (planted, no real data) ------------------ */
+{
+  // Files: the region comes from the name; the accounts layout is outside Ontario.
+  eq(regionFromName("Active Users (Alberta).csv"), "alberta", "Region: read from the file name");
+  eq(regionFromName("Board Level Data (Canada).csv"), "canada", "Region: Canada from the file name");
+  eq(regionFromName("Active Users.csv"), null, "Region: none named");
+  const acc = parseAnyBoards(fx("pbi-other.csv"));
+  ok(acc.length === 2 && acc.every((b) => b.outsideOntario && b.classroomTeachers === null), "Accounts layout: rows outside Ontario, no classroom figure");
+
+  // Canada's board snapshot = Ontario's board file + the accounts outside
+  // Ontario, from the same week. Without an Ontario file that week, unused.
+  const regional: InputFiles = {
+    powerbi: { boards: [stamp("pbi-boards.csv", "2026-11-18")] },
+    powerbiRegions: { canada: { boards: [stamp("pbi-other.csv", "2026-11-18"), stamp("pbi-other.csv", "2026-12-01")] } },
+  };
+  const wp = parseWeekly(regional);
+  const ca = wp.powerbiRegions.canada!;
+  const onT = pbiTotals(wp.powerbi!.boards[0]);
+  const caT = pbiTotals(ca.boards[0]);
+  eq(ca.boards.map((s) => s.asOf), ["2026-11-18"], "Canada: a board file with no Ontario file that week isn't used");
+  eq(wp.canadaUnpaired, ["2026-12-01"], "Canada: ...and is named for the Check step");
+  eq(caT.loggedIn, onT.loggedIn + 150, "Canada: logged in = Ontario's boards + the accounts outside Ontario");
+  eq(caT.classroomTeachers, onT.classroomTeachers, "Canada: classroom teachers stay Ontario's (accounts have none)");
+  eq(caT.outside, 2, "Canada: accounts outside Ontario counted");
+
+  // Keep-the-rest keeps each region; a new week's file is appended.
+  const mergedR = mergeInputs({ powerbiRegions: { alberta: { active: stamp("pbi-active.csv", "2026-12-01") } } }, regional);
+  ok(mergedR.powerbiRegions?.canada?.boards?.length === 2 && mergedR.powerbiRegions?.alberta?.active, "Merge: regions kept and added");
+  ok(!fitForPublish(mergedR).dropped.length, "Publish: regions fit");
+
+  // Verdicts. Ontario is flat throughout; Alberta is planted +50% in the
+  // week of Nov 15. Board snapshots every week, so Power BI is the source.
+  const sundays: string[] = [];
+  for (let d = new Date("2026-08-30T00:00:00Z"); d <= new Date("2026-11-22T00:00:00Z"); d.setUTCDate(d.getUTCDate() + 7))
+    sundays.push(d.toISOString().slice(0, 10));
+  const wed = (s: string) => weekOf(s) && new Date(Date.parse(s + "T00:00:00Z") + 3 * 864e5).toISOString().slice(0, 10);
+  const series = (wau: (w: string, i: number) => number): PowerBiWeek[] =>
+    sundays.map((w, i) => ({ week: w, wau: wau(w, i), activeYtd: 1000 + 10 * i, complete: w !== "2026-11-22", from: "file" }));
+  const wob = (i: number) => [0, 2, -2, 1, -1, 2, -2, 1, -1, 2, -2, 1, 0][i] ?? 0;
+  const snaps = (row: () => Record<string, unknown>) => sundays.map((s) => ({ asOf: wed(s), boards: [row() as never] }));
+  const ontarioRow = () => ({ name: "Alpha", licensedAdmins: null, elementaryClassrooms: 1, secondaryFte: 0, classroomTeachers: 50000, licensedTeachers: 1, loggedInTeachers: 40000, invitedStudents: null });
+  const albertaRow = () => ({ name: "Example AB", licensedAdmins: null, elementaryClassrooms: null, secondaryFte: null, classroomTeachers: null, licensedTeachers: 1500, loggedInTeachers: 1000, invitedStudents: null, outsideOntario: true });
+  const pbiData = (wau: (w: string, i: number) => number, row: () => Record<string, unknown>) => ({
+    weeks: series(wau), exportedOn: "2026-11-25", boards: snaps(row), subjects: [], manualTotals: [],
+  });
+  const ministry: BoardReport = {
+    dates: ["2026-11-11"],
+    totals: [{ boardUsersLicensed: null, teachersLicensed: 60000, nonTeachersLicensed: null, boardActive: null, teachersActive: null, nonTeachersActive: null, teachersLoggedIn: 40000 }],
+    boards: [],
+    resources: [],
+  };
+  const rs = (id: string, region: SendRecord["region"]): SendRecord => ({
+    id, name: id, tool: "Pardot", date: "2026-11-17", region, audience: "logged-in", delivered: 1000, opened: 400, clicked: 40, extra: {}, from: "hand",
+  });
+  const sends = [rs("on", "ontario"), rs("ab", "alberta"), rs("ca", "canada")];
+  const dR: ImpactData = {
+    powerbi: pbiData((_, i) => 10000 + 100 * wob(i), ontarioRow),
+    powerbiRegions: { alberta: pbiData((w, i) => (w === "2026-11-15" ? 300 : 200 + wob(i)), albertaRow) },
+    boards: ministry,
+    calendar: schoolCalendar(),
+    sends,
+  };
+  eq(sendVerdict(sends[0], dR).kind, "flat", "Region: an Ontario send is judged on Ontario (flat)");
+  const ab = sendVerdict(sends[1], dR);
+  eq(ab.kind, "above", "Region: an Alberta send is judged on Alberta (planted +50%)");
+  eq(ab.shared, ["ca"], "Region: an Alberta send shares its week with a Canada send, not with an Ontario one");
+  const abD = sendDetail("ab", dR)!;
+  ok(["daily", "boards", "course"].every((k) => !abD.checks.find((c) => c.key === k)!.ran && abD.checks.find((c) => c.key === k)!.detail.startsWith("Ontario data only")), "Region: an Alberta send skips the Ontario-only checks, saying why");
+  const caV = sendVerdict(sends[2], dR);
+  eq([caV.kind, caV.flags], ["cant-tell", ["No Canada data"]], "Region: a Canada send with no Canada files reads Can't tell");
+  ok(sendVerdict(sends[0], dR).shared.includes("ca"), "Region: a Canada send shares Ontario's week");
+  eq(regionsWithData(dR), ["ontario", "alberta"], "Region switch: regions with weekly data");
+  eq(recentSends(regionData(dR, "alberta")).map((r) => r.send.id), ["ab"], "Region switch: Alberta lists Alberta's sends");
+  eq(recentSends(dR).map((r) => r.send.id), ["on"], "Region switch: Ontario lists Ontario's sends");
+  ok(weeklySeries(dR).some((p) => p.loggedIn.ministry != null), "Region: Ontario may use the Ministry count");
+  const dCa: ImpactData = { ...dR, powerbiRegions: { ...dR.powerbiRegions, canada: pbiData((_, i) => 10500 + 100 * wob(i), ontarioRow) } };
+  ok(weeklySeries(regionData(dCa, "canada")).every((p) => p.loggedIn.ministry == null), "Region: Canada never uses Ontario's Ministry count");
+  eq(funnel(regionData(dR, "alberta")).classroom, null, "Region: the Alberta funnel has no classroom-teacher step");
+  eq(roomToGrow(5, regionData(dR, "alberta")), [], "Region: room to grow is Ontario only");
 }
 
 console.log(`parse-test: ${passed} passed, ${failed} failed`);

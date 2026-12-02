@@ -38,8 +38,12 @@ import { decodeText, eduFromWorkbook, type EduFiles } from "../data/file/edu";
 import { detectFile, type ImportCard } from "../data/file/detect";
 import { parsePardotEmail, parseYeswareStep } from "../data/file/campaignExports";
 import { fitForPublish, mergeInputs, unionStamped } from "../data/file/merge";
-import { parseWeekly, type ManualInputs, type Stamped } from "../data/file/weekly";
-import type { SendRecord } from "../data/schema";
+import { OTHER_REGIONS, parseWeekly, type ManualInputs, type PbiFiles, type Stamped } from "../data/file/weekly";
+import { regionFromName } from "../data/file/powerbi";
+import type { Region, SendRecord } from "../data/schema";
+
+type PbiAdd = { active?: Stamped; boards: Stamped[]; subjects: Stamped[] };
+const REGION_NAME: Record<Region, string> = { ontario: "Ontario", alberta: "Alberta", canada: "Canada" };
 import { sourceCards, courseOptions, boardOptions, weekRows, type CardView } from "../analytics/importView";
 import { nextDue, PBI, MINISTRY, CST, SENDS, DRIP, HAND, type CardStatus } from "../analytics/importChecks";
 import { fmtShort, todayIso } from "../lib/dates";
@@ -91,12 +95,16 @@ const CHECK_STYLE: Record<Finding["severity"], { label: string; fg: string; bg: 
 /** The Check step lists what the v0.6.0 checks and the Ministry anomaly
     checks say; the older loader's column-by-column notes go under
     "Technical details". */
-const PRIMARY = new Set([PBI, MINISTRY, CST, SENDS, DRIP, HAND]);
+const PRIMARY = new Set([PBI, `${PBI} · Alberta`, `${PBI} · Canada`, MINISTRY, CST, SENDS, DRIP, HAND]);
 
 const CARD_INFO: Record<ImportCard, { name: string; cadence: string; drop: string }> = {
   ministry: { name: "Ministry weekly report", cadence: "Weekly · snapshots each Wednesday", drop: "Choose the workbook, or its four tabs as CSVs" },
-  powerbi: { name: "Power BI · teachers only", cadence: "Weekly · weeks start Sunday", drop: "Choose the three CSVs" },
-  cst: { name: "Return rate tracker (CST)", cadence: "Daily · per board", drop: "Choose the per-board CSV downloaded from the tracker" },
+  powerbi: {
+    name: "Power BI · teachers only",
+    cadence: "Weekly · weeks start Sunday · Ontario, Alberta, Canada",
+    drop: "Choose the CSVs for each region. Keep the region in each file name, e.g. Active Users (Alberta).csv",
+  },
+  cst: { name: "Return rate tracker (CST)", cadence: "Daily · per board", drop: "Choose ontario-return-rate-history.csv from the tracker download" },
   campaigns: { name: "Campaign exports", cadence: "Weekly, plus after any one-off send", drop: "Choose Pardot and Yesware exports" },
 };
 
@@ -322,13 +330,15 @@ export default function DataImport() {
     const tabs: Partial<EduFiles> = { ...eduTabs };
     let workbook: EduFiles | null = null;
     const stamp = (text: string, name: string): Stamped => ({ asOf: exportedOn, text, name });
-    const add: { active?: Stamped; boards: Stamped[]; subjects: Stamped[]; cst: Stamped[]; drip: Stamped[]; sends: SendRecord[] } = {
-      boards: [],
-      subjects: [],
+    const add: { pbi: Record<Region, PbiAdd>; cst: Stamped[]; drip: Stamped[]; sends: SendRecord[] } = {
+      pbi: { ontario: { boards: [], subjects: [] }, alberta: { boards: [], subjects: [] }, canada: { boards: [], subjects: [] } },
       cst: [],
       drip: [],
       sends: [],
     };
+    // Power BI's region exports share one layout: the file name says which
+    // region ("Active Users (Alberta).csv"). No region named = Ontario.
+    const regionNote = (r: Region, named: boolean) => (named ? ` · ${REGION_NAME[r]}` : " · Ontario (no region in the file name)");
     for (const file of files) {
       try {
         if (/\.xlsx$/i.test(file.name)) {
@@ -365,17 +375,20 @@ export default function DataImport() {
             ok(d.label);
             break;
           case "pbi-active":
-            add.active = stamp(text, file.name);
-            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
-            break;
           case "pbi-boards":
-            add.boards.push(stamp(text, file.name));
-            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
-            break;
           case "pbi-subjects":
-            add.subjects.push(stamp(text, file.name));
-            ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
+          case "pbi-other": {
+            const named = regionFromName(file.name);
+            // The accounts layout lists every account outside Ontario, so it
+            // is Canada's (or Alberta's, when its name says so), never Ontario's.
+            const region: Region = d.kind === "pbi-other" ? (named === "alberta" ? "alberta" : "canada") : named ?? "ontario";
+            const bucket = add.pbi[region];
+            if (d.kind === "pbi-active") bucket.active = stamp(text, file.name);
+            else if (d.kind === "pbi-subjects") bucket.subjects.push(stamp(text, file.name));
+            else bucket.boards.push(stamp(text, file.name));
+            ok(`${d.label}${regionNote(region, d.kind === "pbi-other" || !!named)}, exported ${fmtShort(exportedOn)}`);
             break;
+          }
           case "pbi-total":
             lines.push({
               card: "powerbi",
@@ -425,12 +438,21 @@ export default function DataImport() {
     setFresh((f) => {
       const next: InputFiles = { ...f };
       if (eduNow) next.edu = eduNow;
-      if (add.active || add.boards.length || add.subjects.length)
-        next.powerbi = {
-          active: add.active ?? f.powerbi?.active,
-          boards: unionStamped(f.powerbi?.boards, add.boards),
-          subjects: unionStamped(f.powerbi?.subjects, add.subjects),
-        };
+      const withPbi = (was: PbiFiles | undefined, a: PbiAdd): PbiFiles | undefined =>
+        a.active || a.boards.length || a.subjects.length
+          ? {
+              active: a.active ?? was?.active,
+              boards: unionStamped(was?.boards, a.boards),
+              subjects: unionStamped(was?.subjects, a.subjects),
+            }
+          : was;
+      next.powerbi = withPbi(f.powerbi, add.pbi.ontario);
+      const regions = { ...(f.powerbiRegions ?? {}) };
+      for (const r of OTHER_REGIONS) {
+        const m = withPbi(regions[r], add.pbi[r]);
+        if (m) regions[r] = m;
+      }
+      if (Object.keys(regions).length) next.powerbiRegions = regions;
       if (add.cst.length) next.cst = unionStamped(f.cst, add.cst);
       if (add.drip.length) next.drip = unionStamped(f.drip, add.drip);
       if (add.sends.length) {
@@ -442,7 +464,7 @@ export default function DataImport() {
           byId.set(
             s.id,
             was
-              ? { ...s, date: was.date ?? s.date, audience: was.audience ?? s.audience, boards: was.boards, featuredCourse: was.featuredCourse }
+              ? { ...s, date: was.date ?? s.date, audience: was.audience ?? s.audience, region: was.region ?? s.region, boards: was.boards, featuredCourse: was.featuredCourse }
               : s
           );
         }

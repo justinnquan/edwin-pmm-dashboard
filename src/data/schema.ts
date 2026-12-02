@@ -304,6 +304,14 @@ export type Audience =
 
 export type SendTool = "Pardot" | "Yesware" | "In-app" | "Webinar" | "Other";
 
+/** Where a send went, and so which Power BI export judges it. Power BI's
+    Active Users, board and subject files are exported once per region
+    (Justin, 1 Dec 2026): "(Ontario)", "(Alberta)", "(Canada)". Everything
+    else — the Ministry report, CST's tracker — is Ontario only. */
+export type Region = "ontario" | "alberta" | "canada";
+/** Regions held apart from Ontario, which stays in `DataSource.powerbi`. */
+export type OtherRegion = Exclude<Region, "ontario">;
+
 /** One one-off send: parsed from an export, or entered by hand. */
 export interface SendRecord {
   /** Stable across re-imports of the same export, so an edit survives. */
@@ -316,6 +324,8 @@ export interface SendRecord {
   audience?: Audience;
   /** The lists a Pardot send went to, internal lists excluded. */
   lists?: string[];
+  /** Which region it went to. Missing = Ontario (every send before regions). */
+  region?: Region;
   /** Board names, when `audience` is "chosen-boards". */
   boards?: string[];
   /** A Ministry tab 4 course, as "<level> · <course>". */
@@ -360,6 +370,10 @@ export interface PbiBoard {
   licensedTeachers: number | null;
   loggedInTeachers: number | null;
   invitedStudents: number | null;
+  /** From the accounts layout (the "Canada" / Alberta board file: every
+      province but Ontario). It has no classroom-teacher figure, but its
+      logged-in teachers still count toward that region's total. */
+  outsideOntario?: boolean;
 }
 
 export interface PbiBoardSnapshot {
@@ -406,14 +420,28 @@ export interface PowerBiData {
   manualTotals: ManualWeek[];
 }
 
-/** One board on one day, from CST's return-rate tracker. Rates are
-    fractions (0.45), shown as CST reports them and never recomputed. */
+/** One board on one day, from CST's return-rate tracker.
+
+    The tracker's own download (Dec 2026 on) gives teacher COUNTS: `n1`–`n20`
+    (teachers seen in the last N school days) and `nAug1` (seen since Aug 1),
+    and no rates. Rates are then worked out in /analytics (`returnRate`) by
+    the tracker's published rule. An older layout with rates already as
+    percentages fills `d1`–`sinceAug1` directly (fractions, 0.45). */
 export interface CstBoardDay {
   board: string;
-  /** ISO date of the tracker export the row comes from. */
+  /** ISO date the row describes (the history file's `date`). */
   date: string;
   classrooms?: number | null;
   users?: number | null;
+  /** Teacher accounts on the board. */
+  accounts?: number | null;
+  /** Teachers ever seen. */
+  ever?: number | null;
+  n1?: number | null;
+  n5?: number | null;
+  n10?: number | null;
+  n20?: number | null;
+  nAug1?: number | null;
   d1?: number | null;
   d5?: number | null;
   d10?: number | null;
@@ -502,6 +530,8 @@ export interface DataSource {
 
   /* v0.6.0. Optional, so Sample and 2025/26 carry none of them. */
   readonly powerbi?: PowerBiData;
+  /** Power BI for Alberta and for Canada. `powerbi` above is Ontario. */
+  readonly powerbiRegions?: Partial<Record<OtherRegion, PowerBiData>>;
   readonly cst?: CstData;
   /** One-off sends, newest first. */
   readonly sends?: readonly SendRecord[];

@@ -6,7 +6,8 @@
 import { Fragment, useState } from "react";
 import { T } from "../../theme/tokens";
 import { Card, Chip, fieldStyle } from "../primitives";
-import type { Audience, DripSnapshot, SendRecord } from "../../data/schema";
+import type { Audience, DripSnapshot, Region, SendRecord } from "../../data/schema";
+import { REGIONS, REGION_LABEL, regionOf } from "../../analytics/impact";
 import {
   AUDIENCES,
   AUDIENCE_LABEL,
@@ -56,7 +57,7 @@ export function SendsTable({
             <th style={{ textAlign: "left" }}>Send</th>
             <th style={{ textAlign: "left" }}>Tool</th>
             <th style={{ textAlign: "left" }}>Date sent</th>
-            <th style={{ textAlign: "left" }}>Sent to</th>
+            <th style={{ textAlign: "left" }}>Region · sent to</th>
             <th style={{ textAlign: "left" }}>Featured course</th>
             <th style={{ textAlign: "right" }}>Delivered</th>
             <th style={{ textAlign: "right" }}>Opened</th>
@@ -95,6 +96,18 @@ export function SendsTable({
                     />
                   </td>
                   <td style={cell}>
+                    <select
+                      aria-label={`Region ${s.name} went to`}
+                      value={regionOf(s)}
+                      onChange={(e) => onEdit(s.id, { region: e.target.value as Region })}
+                      style={{ ...input, marginBottom: 6 }}
+                    >
+                      {REGIONS.map((r) => (
+                        <option key={r} value={r}>
+                          {REGION_LABEL[r]}
+                        </option>
+                      ))}
+                    </select>
                     <select
                       aria-label={`Who ${s.name} went to`}
                       value={s.audience ?? ""}

@@ -16,12 +16,16 @@ import type {
   CstData,
   DripSnapshot,
   ManualWeek,
+  OtherRegion,
+  PbiBoardSnapshot,
   PowerBiData,
   PowerBiWeek,
   SendRecord,
 } from "../schema";
 import type { InputFiles } from "./load";
-import { parseActiveUsers, parsePbiBoards, parseSubjects } from "./powerbi";
+import { parseActiveUsers, parseAnyBoards, parseSubjects } from "./powerbi";
+import { boardKey } from "./boardNames";
+import { addDays, fromIso, iso } from "../../lib/dates";
 import { parseCst } from "./cst";
 import { audienceForLists, parseDrip } from "./campaignExports";
 import { schoolCalendar } from "../schoolCalendar";
@@ -35,6 +39,15 @@ export interface Stamped {
   name?: string;
 }
 
+/** One region's Power BI exports. */
+export interface PbiFiles {
+  active?: Stamped;
+  boards?: Stamped[];
+  subjects?: Stamped[];
+}
+
+export const OTHER_REGIONS: OtherRegion[] = ["alberta", "canada"];
+
 export interface ManualInputs {
   weeks?: ManualWeek[];
   calendar?: CalendarEvent[];
@@ -43,7 +56,12 @@ export interface ManualInputs {
 }
 
 export interface WeeklyParse {
+  /** Ontario. */
   powerbi?: PowerBiData;
+  powerbiRegions: Partial<Record<OtherRegion, PowerBiData>>;
+  /** Canada board files with no Ontario board file the same week, so no
+      complete Canada logged-in count: their export dates. */
+  canadaUnpaired: string[];
   cst?: CstData;
   sends: SendRecord[];
   drip: DripSnapshot[];
@@ -86,9 +104,26 @@ export function parseWeekly(input: InputFiles): WeeklyParse {
     powerbi = {
       weeks: mergeWeeks(fileWeeks, handWeeks),
       exportedOn: pbi?.active?.asOf ?? null,
-      boards: [...(pbi?.boards ?? [])].sort(byAsOf).map((s) => ({ asOf: s.asOf, boards: parsePbiBoards(s.text) })),
+      boards: [...(pbi?.boards ?? [])].sort(byAsOf).map((s) => ({ asOf: s.asOf, boards: parseAnyBoards(s.text).filter((b) => !b.outsideOntario) })),
       subjects: [...(pbi?.subjects ?? [])].sort(byAsOf).map((s) => ({ asOf: s.asOf, rows: parseSubjects(s.text) })),
       manualTotals: handWeeks.filter((w) => w.loggedIn != null || w.classroomTeachers != null),
+    };
+  }
+
+  // Alberta and Canada. Hand weeks are Ontario's only.
+  const powerbiRegions: WeeklyParse["powerbiRegions"] = {};
+  const canadaUnpaired: string[] = [];
+  for (const region of OTHER_REGIONS) {
+    const r = input.powerbiRegions?.[region];
+    if (!r?.active && !r?.boards?.length && !r?.subjects?.length) continue;
+    let boards: PbiBoardSnapshot[] = [...(r.boards ?? [])].sort(byAsOf).map((s) => ({ asOf: s.asOf, boards: parseAnyBoards(s.text) }));
+    if (region === "canada") boards = completeCanada(boards, powerbi?.boards ?? [], canadaUnpaired);
+    powerbiRegions[region] = {
+      weeks: r.active ? parseActiveUsers(r.active.text, r.active.asOf) : [],
+      exportedOn: r.active?.asOf ?? null,
+      boards,
+      subjects: [...(r.subjects ?? [])].sort(byAsOf).map((s) => ({ asOf: s.asOf, rows: parseSubjects(s.text) })),
+      manualTotals: [],
     };
   }
 
@@ -121,6 +156,8 @@ export function parseWeekly(input: InputFiles): WeeklyParse {
 
   return {
     powerbi,
+    powerbiRegions,
+    canadaUnpaired,
     cst,
     sends,
     drip,
@@ -131,8 +168,40 @@ export function parseWeekly(input: InputFiles): WeeklyParse {
 }
 
 /** True when the input holds any v0.6.0 source. */
+/** The Sunday a date's Power BI week starts on. */
+const sundayOf = (date: string) => {
+  const d = fromIso(date);
+  return iso(addDays(d, -d.getUTCDay()));
+};
+
+/** Power BI's "Canada" board file lists every account outside Ontario. A
+    Canada snapshot is that plus the Ontario board file from the same week;
+    without one the Canada total would be short by Ontario, so the snapshot
+    is left out (and named in the Check step). A Canada file that already
+    holds Ontario's boards is used as it is. */
+function completeCanada(canada: PbiBoardSnapshot[], ontario: readonly PbiBoardSnapshot[], unpaired: string[]): PbiBoardSnapshot[] {
+  const out: PbiBoardSnapshot[] = [];
+  for (const s of canada) {
+    const onKeys = new Set(ontario.flatMap((o) => o.boards.map((b) => boardKey(b.name))));
+    if (s.boards.some((b) => !b.outsideOntario || onKeys.has(boardKey(b.name)))) {
+      out.push(s);
+      continue;
+    }
+    const on = [...ontario].reverse().find((o) => sundayOf(o.asOf) === sundayOf(s.asOf));
+    if (!on) {
+      unpaired.push(s.asOf);
+      continue;
+    }
+    out.push({ asOf: s.asOf, boards: [...on.boards, ...s.boards] });
+  }
+  return out;
+}
+
+const anyPbi = (p?: PbiFiles) => !!(p?.active || p?.boards?.length || p?.subjects?.length);
+
 export const hasWeekly = (input: InputFiles): boolean =>
   !!(
+    OTHER_REGIONS.some((r) => anyPbi(input.powerbiRegions?.[r])) ||
     input.powerbi?.active ||
     input.powerbi?.boards?.length ||
     input.powerbi?.subjects?.length ||

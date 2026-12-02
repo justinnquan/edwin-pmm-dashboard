@@ -27,9 +27,11 @@ import type {
   Audience,
   BoardReport,
   CalendarEvent,
+  CstBoardDay,
   DataSource,
   DripSnapshot,
   PbiBoardSnapshot,
+  Region,
   SendRecord,
   SendTool,
 } from "../data/schema";
@@ -55,8 +57,55 @@ import {
   WOBBLE_WEEKS,
 } from "./constants";
 
-/** The parts of a source this module reads. */
-export type ImpactData = Partial<Pick<DataSource, "powerbi" | "boards" | "sends" | "cst" | "calendar" | "drip">>;
+/** The parts of a source this module reads. `region` is set on a region's
+    view (`regionData`), whose `powerbi` is that region's; `base` is the
+    source it was made from. Unset means Ontario. */
+export type ImpactData = Partial<Pick<DataSource, "powerbi" | "powerbiRegions" | "boards" | "sends" | "cst" | "calendar" | "drip">> & {
+  region?: Region;
+  base?: ImpactData;
+};
+
+/* --- Regions ------------------------------------------------------------------ */
+
+export const REGIONS: Region[] = ["ontario", "alberta", "canada"];
+export const REGION_LABEL: Record<Region, string> = { ontario: "Ontario", alberta: "Alberta", canada: "Canada" };
+
+export const regionOf = (s: Pick<SendRecord, "region">): Region => s.region ?? "ontario";
+
+/** Two regions share teachers when they're the same or one is Canada. */
+const overlaps = (a: Region, b: Region) => a === b || a === "canada" || b === "canada";
+
+const viewCache = new WeakMap<object, Partial<Record<Region, ImpactData>>>();
+
+/** A source seen from one region: that region's Power BI as `powerbi`.
+    The Ministry report and CST tracker are Ontario only. Canada keeps them
+    for board switch-ons and the Ontario checks, but never as Canada's
+    logged-in count; Alberta gets neither. */
+export function regionData(d: ImpactData | null, region: Region): ImpactData | null {
+  if (!d) return null;
+  const base = d.base ?? d;
+  if (region === "ontario") return base;
+  const hit = viewCache.get(base)?.[region];
+  if (hit) return hit;
+  const view: ImpactData = {
+    powerbi: base.powerbiRegions?.[region],
+    sends: base.sends,
+    calendar: base.calendar,
+    drip: region === "canada" ? base.drip : undefined,
+    boards: region === "canada" ? base.boards : undefined,
+    cst: region === "canada" ? base.cst : undefined,
+    region,
+    base,
+  };
+  viewCache.set(base, { ...(viewCache.get(base) ?? {}), [region]: view });
+  return view;
+}
+
+/** Regions with Power BI weekly data, for the region switch. */
+export function regionsWithData(d: ImpactData | null = weeklySource()): Region[] {
+  const base = d?.base ?? d;
+  return REGIONS.filter((r) => !!(r === "ontario" ? base?.powerbi : base?.powerbiRegions?.[r])?.weeks.length);
+}
 
 /** The source these pages read: the selected year's when it has Power BI,
     else the newest source that has. Null on Sample and before any weekly
@@ -156,6 +205,7 @@ export function weeklySeries(d: ImpactData | null = weeklySource()): WeekPoint[]
   const hit = seriesCache.get(d);
   if (hit) return hit;
   const weeks = [...d.powerbi.weeks].sort((a, b) => a.week.localeCompare(b.week));
+  const region = d.region ?? "ontario";
   const switchOns = d.boards ? onboardEvents(d.boards) : [];
   const out = weeks.map((w, i): WeekPoint => {
     const p = i ? weeks[i - 1] : null;
@@ -173,11 +223,12 @@ export function weeklySeries(d: ImpactData | null = weeklySource()): WeekPoint[]
       activeYtd: w.activeYtd,
       newActive,
       cameBack: w.wau != null && newActive != null ? w.wau - newActive : null,
-      loggedIn: { pbi: pbiLoggedIn(d, w.week), ministry: ministryLoggedIn(d.boards, w.week) },
+      // The Ministry report is Ontario's: never another region's denominator.
+      loggedIn: { pbi: pbiLoggedIn(d, w.week), ministry: region === "ontario" ? ministryLoggedIn(d.boards, w.week) : null },
       school,
       daysOff,
       switchOns: switchOns.filter((e) => inWeek(e.date, w.week)),
-      sends: (d.sends ?? []).filter((s) => s.date && inWeek(s.date, w.week)),
+      sends: (d.sends ?? []).filter((s) => s.date && inWeek(s.date, w.week) && overlaps(regionOf(s), region)),
       clean: w.complete && school && daysOff.length === 0,
     };
   });
@@ -248,13 +299,38 @@ export function expectation(week: string, d: ImpactData | null = weeklySource())
     : four.every((x) => x.loggedIn.ministry)
       ? "ministry"
       : null;
+  if (!source && d?.region && d.region !== "ontario" && !d.powerbi?.boards.length) {
+    const r = REGION_LABEL[d.region];
+    return noExpectation(
+      week,
+      `No ${r} board file loaded yet, so there's no ${r} logged-in count to compare with. Add "Board Level Data (${r})" to the weekly Power BI pull.`,
+      p
+    );
+  }
   if (!source) {
-    const gap = four.find((x) => !x.loggedIn.ministry && !x.loggedIn.pbi) ?? four.find((x) => !x.loggedIn.ministry)!;
     const firstMinistry = d?.boards?.dates[0];
+    const lastMinistry = d?.boards?.dates[d.boards.dates.length - 1];
+    const none = four.find((x) => !x.loggedIn.ministry && !x.loggedIn.pbi);
+    if (!none) {
+      // Every week has a count, but not all from one source: never mixed.
+      const pbiOnly = four.find((x) => x.loggedIn.pbi && !x.loggedIn.ministry)!;
+      return noExpectation(
+        week,
+        `The week of ${fmtShort(pbiOnly.week)} has a logged-in count only from Power BI, and the weeks before it only from the Ministry report${
+          lastMinistry ? ` (which runs to ${fmtShort(lastMinistry)})` : ""
+        }. The two count differently, so they aren't mixed in one comparison. A Ministry report covering the week of ${fmtShort(pbiOnly.week)} would let it be checked.`,
+        p
+      );
+    }
+    const gap = none;
     return noExpectation(
       week,
       `No logged-in teacher count for the week of ${fmtShort(gap.week)} from the same source as the other weeks: no Power BI board file was exported that week${
-        firstMinistry && gap.week < weekOf(firstMinistry) ? ` and the Ministry report starts ${fmtShort(firstMinistry)}` : ""
+        firstMinistry && gap.week < weekOf(firstMinistry)
+          ? ` and the Ministry report starts ${fmtShort(firstMinistry)}`
+          : lastMinistry && gap.week > weekOf(lastMinistry)
+            ? ` and the Ministry report runs only to ${fmtShort(lastMinistry)}`
+            : ""
       }.`,
       p
     );
@@ -330,7 +406,9 @@ export function confounds(week: string, d: ImpactData | null = weeklySource()): 
   return { flags, sends: p?.sends ?? [] };
 }
 
-export function sendVerdict(send: SendRecord, d: ImpactData | null = weeklySource()): Verdict {
+export function sendVerdict(send: SendRecord, data: ImpactData | null = weeklySource()): Verdict {
+  // Judged in its own region, whatever view it's listed from.
+  const d = regionData(data, regionOf(send));
   const v = (kind: VerdictKind, sentence: string, extra: Partial<Verdict> = {}): Verdict => ({
     kind, label: VERDICT_LABEL[kind], sentence, flags: [], shared: [], exp: null, ...extra,
   });
@@ -349,6 +427,12 @@ export function sendVerdict(send: SendRecord, d: ImpactData | null = weeklySourc
       flags: c.flags, shared, exp,
     });
   }
+  if (!d?.powerbi) {
+    const r = REGION_LABEL[regionOf(send)];
+    return v("cant-tell", `No ${r} Power BI files loaded yet. Load "Active Users (${r})" and "Board Level Data (${r})" on Data Import.`, {
+      flags: [`No ${r} data`], shared, exp,
+    });
+  }
   if (!exp.ok) return v("cant-tell", exp.reason!, { flags: [shortReason(exp.reason!)], shared, exp });
   const also = shared.length ? ` The same week also had ${shared.join(", ")}, so the credit is shared.` : "";
   const t = int(Math.abs(exp.liftTeachers!));
@@ -362,7 +446,7 @@ export function sendVerdict(send: SendRecord, d: ImpactData | null = weeklySourc
 function shortReason(r: string): string {
   if (r.startsWith("Fewer than three")) return "Too few weeks before";
   if (r.includes("isn't finished")) return "Week not finished";
-  if (r.startsWith("No logged-in")) return "No logged-in count";
+  if (r.startsWith("No logged-in") || r.includes("has a logged-in count only") || r.includes("board file loaded yet")) return "No logged-in count";
   if (r.includes("before school")) return "Before school started";
   return "Not enough data";
 }
@@ -461,6 +545,23 @@ function targetedKeys(send: SendRecord): Set<string> | null {
   return send.audience === "chosen-boards" && send.boards?.length ? new Set(send.boards.map(boardKey)) : null;
 }
 
+/** A board-day's return rate for one window, by the tracker's published
+    rule: teachers seen in the last N school days ÷ teachers seen since Aug 1,
+    that base capped at the board's classroom teachers, the rate capped at
+    100%. The tracker's download gives counts (`n1`…); an older layout gave
+    the rate itself (`d1`…), which is used as given. Null when either part
+    is missing or the base is zero. */
+export function returnRate(r: CstBoardDay, window: 1 | 5 | 10 | 20): number | null {
+  const n = r[`n${window}` as "n1"];
+  if (n != null) {
+    const seen = r.nAug1;
+    if (seen == null) return null;
+    const base = r.classrooms != null ? Math.min(seen, r.classrooms) : seen;
+    return base > 0 ? Math.min(1, n / base) : null;
+  }
+  return r[`d${window}` as "d1"] ?? null;
+}
+
 /** Check 2: CST's 1-day return rate per school day, five days either side. */
 export function dailyReturn(send: SendRecord, d: ImpactData | null = weeklySource()): { daily: DailyCheck | null; why?: string } {
   const rows = d?.cst?.rows ?? [];
@@ -469,10 +570,11 @@ export function dailyReturn(send: SendRecord, d: ImpactData | null = weeklySourc
   const only = targetedKeys(send);
   const byDate = new Map<string, { w: number; x: number }>();
   for (const r of rows) {
-    if (r.d1 == null || (only && !only.has(boardKey(r.board)))) continue;
+    const d1 = returnRate(r, 1);
+    if (d1 == null || (only && !only.has(boardKey(r.board)))) continue;
     const w = r.classrooms ?? 1;
     const a = byDate.get(r.date) ?? { w: 0, x: 0 };
-    byDate.set(r.date, { w: a.w + w, x: a.x + r.d1 * w });
+    byDate.set(r.date, { w: a.w + w, x: a.x + d1 * w });
   }
   const days = [...byDate.keys()].filter((x) => isSchoolDay(x, d?.calendar)).sort();
   // About two school weeks either side, so a tracker day weeks away from
@@ -571,17 +673,26 @@ export function courseLift(send: SendRecord, d: ImpactData | null = weeklySource
   return { course: { course: send.featuredCourse, bars, expected: mean(prior), actual, weeksBefore: prior.length } };
 }
 
-export function sendDetail(id: string, d: ImpactData | null = weeklySource()): SendDetail | null {
-  const send = d?.sends?.find((s) => s.id === id);
+export function sendDetail(id: string, data: ImpactData | null = weeklySource()): SendDetail | null {
+  const send = (data?.base ?? data)?.sends?.find((s) => s.id === id);
   if (!send) return null;
+  const region = regionOf(send);
+  const d = regionData(data, region);
   const verdict = sendVerdict(send, d);
+  // The tracker and the Ministry report are Ontario's: an Alberta send isn't
+  // checked against them; a Canada send is, on its Ontario teachers.
+  const ontarioOnly = region === "alberta" ? "Ontario data only (Ministry report, CST tracker), so it isn't checked for an Alberta send" : null;
   const { check: c1, email } = emailCheck(send, d?.sends ?? []);
   const why: SendDetail["why"] = {};
   const teachersOnly = verdict.kind === "not-teachers";
   const notTeachers = "Went to principals or board admins, so it isn't checked against teacher activity";
   const sameWeek = verdict.flags.length && verdict.kind === "cant-tell" && verdict.exp?.ok ? ` · same week: ${verdict.flags.join(", ").toLowerCase()}` : "";
 
-  const { daily, why: dWhy } = teachersOnly ? { daily: null, why: notTeachers } : dailyReturn(send, d);
+  const { daily, why: dWhy } = teachersOnly
+    ? { daily: null, why: notTeachers }
+    : ontarioOnly
+      ? { daily: null, why: ontarioOnly }
+      : dailyReturn(send, d);
   if (dWhy) why.daily = dWhy;
   const c2: Check = daily
     ? {
@@ -602,7 +713,11 @@ export function sendDetail(id: string, d: ImpactData | null = weeklySource()): S
       : { key: "weekly", question: "More teachers that week?", source: PBI, ran: false, result: null, detail: e?.reason ?? verdict.sentence };
   if (!teachersOnly && !e?.ok) why.weekly = e?.reason ?? verdict.sentence;
 
-  const { boards, why: bWhy } = teachersOnly ? { boards: null, why: notTeachers } : targetedVsRest(send, d);
+  const { boards, why: bWhy } = teachersOnly
+    ? { boards: null, why: notTeachers }
+    : ontarioOnly
+      ? { boards: null, why: ontarioOnly }
+      : targetedVsRest(send, d);
   if (bWhy) why.boards = bWhy;
   const pts = (x: number) => `${x >= 0 ? "+" : "−"}${Math.abs(Math.round(x * 1000) / 10)}%`;
   const c4: Check = boards
@@ -613,7 +728,11 @@ export function sendDetail(id: string, d: ImpactData | null = weeklySource()): S
       }
     : { key: "boards", question: "Its boards vs the rest?", source: MINISTRY, ran: false, result: null, detail: bWhy! };
 
-  const { course, why: cWhy } = teachersOnly ? { course: null, why: notTeachers } : courseLift(send, d);
+  const { course, why: cWhy } = teachersOnly
+    ? { course: null, why: notTeachers }
+    : ontarioOnly
+      ? { course: null, why: ontarioOnly }
+      : courseLift(send, d);
   if (cWhy) why.course = cWhy;
   const c5: Check = course
     ? {
@@ -639,6 +758,11 @@ export interface AroundWeek {
   daysOff: string[];
   /** Onboarding drip emails delivered that week, where two exports bracket it. */
   drip: number | null;
+}
+
+/** The weeks around a send, in the send's own region. */
+export function sendWeeks(send: SendRecord, d: ImpactData | null = weeklySource()): AroundWeek[] {
+  return send.date ? weeksAround(weekOf(send.date), regionData(d, regionOf(send))) : [];
 }
 
 /** About eight weeks around a send week, each with its own expected level. */
@@ -695,7 +819,8 @@ export interface SendRow {
   clickRate: number | null;
 }
 
-/** Every send, newest first; undated sends last. */
+/** Every send in every region, newest first; undated sends last. Each is
+    judged in its own region. */
 export function allSends(d: ImpactData | null = weeklySource()): SendRow[] {
   return [...(d?.sends ?? [])]
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
@@ -712,7 +837,9 @@ export function recentSends(d: ImpactData | null = weeklySource(), weeks = RECEN
   const last = lastOf(weeklySeries(d));
   if (!last) return [];
   const from = iso(addDays(fromIso(last.week), -7 * weeks));
-  return allSends(d).filter((r) => r.send.date && r.send.date >= from);
+  // The region the view is of: the Overview's region switch.
+  const region = d?.region ?? "ontario";
+  return allSends(d).filter((r) => r.send.date && r.send.date >= from && regionOf(r.send) === region);
 }
 
 export interface Funnel {
@@ -734,12 +861,15 @@ export interface Funnel {
 /** Classroom teachers → logged in → active this year → active last complete week. */
 export function funnel(d: ImpactData | null = weeklySource()): Funnel {
   const snap: PbiBoardSnapshot | undefined = lastOf(d?.powerbi?.boards);
-  const t = snap ? pbiTotals(snap) : null;
+  const all = snap ? pbiTotals(snap) : null;
+  // Classroom teachers exist for Ontario's boards only, so outside Ontario
+  // the funnel starts at logged in.
+  const t = all && all.outside ? { ...all, classroomTeachers: 0 } : all;
   const weeks = weeklySeries(d);
   const lastDone = [...weeks].reverse().find((p) => p.complete && p.wau != null);
   const ytd = [...weeks].reverse().find((p) => p.activeYtd != null);
   return {
-    classroom: t?.classroomTeachers ?? null,
+    classroom: t?.classroomTeachers || null,
     loggedIn: t?.loggedIn ?? null,
     licensed: t?.licensed ?? null,
     activeYtd: ytd?.activeYtd ?? null,
@@ -757,6 +887,8 @@ export interface RoomRow { name: string; classroom: number; loggedIn: number; ga
 
 /** Boards with the most classroom teachers not yet logged in. */
 export function roomToGrow(n = 5, d: ImpactData | null = weeklySource()): RoomRow[] {
+  // Classroom teachers per board exist for Ontario only.
+  if (d?.region && d.region !== "ontario") return [];
   const snap = lastOf(d?.powerbi?.boards);
   return (snap?.boards ?? [])
     .filter((b) => b.classroomTeachers != null && b.loggedInTeachers != null)
@@ -798,7 +930,7 @@ export interface AsOf { label: string; date: string | null }
 export function dataAsOf(d: ImpactData | null = weeklySource()): AsOf[] {
   const sends = (d?.sends ?? []).map((s) => s.date).filter(Boolean).sort() as string[];
   return [
-    { label: "Power BI", date: d?.powerbi?.exportedOn ?? lastOf(d?.powerbi?.boards)?.asOf ?? null },
+    { label: d?.region && d.region !== "ontario" ? `Power BI · ${REGION_LABEL[d.region]}` : "Power BI", date: d?.powerbi?.exportedOn ?? lastOf(d?.powerbi?.boards)?.asOf ?? null },
     { label: "Ministry report", date: lastOf(d?.boards?.dates) ?? null },
     { label: "Return rate tracker", date: d?.cst?.asOf ?? null },
     { label: "Newest send", date: lastOf(sends) ?? null },

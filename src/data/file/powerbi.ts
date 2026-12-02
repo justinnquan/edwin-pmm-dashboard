@@ -17,11 +17,11 @@
    The last row is usually a week the export was taken partway through, so a
    week counts as complete only if it ended on or before the export date.
 =========================================================================== */
-import type { PbiBoard, PowerBiWeek, SubjectRow } from "../schema";
+import type { PbiBoard, PowerBiWeek, Region, SubjectRow } from "../schema";
 import { gridOf, headerOf, num } from "./grid";
 import { addDays, fromIso, iso } from "../../lib/dates";
 
-export type PowerBiKind = "pbi-active" | "pbi-boards" | "pbi-subjects" | "pbi-total";
+export type PowerBiKind = "pbi-active" | "pbi-boards" | "pbi-subjects" | "pbi-total" | "pbi-other";
 
 export function detectPowerBi(text: string): PowerBiKind | null {
   const h = headerOf(text);
@@ -32,6 +32,10 @@ export function detectPowerBi(text: string): PowerBiKind | null {
   // Recognised so it can be named and refused, rather than reported unknown.
   // Its header is "Total Classroom Teachers,teachers" with no board column.
   if (has("total classroom teachers") && !has("board name") && h.length <= 3) return "pbi-total";
+  // The accounts layout ("Board Level Data (Canada)"; was "Other Provinces
+  // Board Level Data"): every account outside Ontario. Never added to
+  // Ontario's totals; Canada's logged-in count is it plus the Ontario file.
+  if (has("account name") && has("parent account") && has("logged in teachers")) return "pbi-other";
   return null;
 }
 
@@ -89,6 +93,47 @@ export function parsePbiBoards(text: string): PbiBoard[] {
       loggedInTeachers: at(r, c.li),
       invitedStudents: at(r, c.inv),
     }));
+}
+
+/** The accounts layout ("Board Level Data (Canada)", formerly "Other
+    Provinces Board Level Data"): one row per account outside Ontario, with no
+    classroom-teacher figure. Read into the same shape as the Ontario board
+    file, flagged `outsideOntario`. */
+export function parsePbiAccounts(text: string): PbiBoard[] {
+  const { rows, col } = table(text);
+  const c = {
+    name: col("account name"),
+    admins: col("licensed admins"),
+    lic: col("licensed teachers"),
+    li: col("logged in teachers"),
+    inv: col("invited students"),
+  };
+  const at = (r: string[], j: number) => (j < 0 ? null : num(r[j]));
+  return rows
+    .filter((r) => (r[c.name] ?? "") !== "" && !/^total\b/i.test(r[c.name]))
+    .map((r) => ({
+      name: r[c.name],
+      licensedAdmins: at(r, c.admins),
+      elementaryClassrooms: null,
+      secondaryFte: null,
+      classroomTeachers: null,
+      licensedTeachers: at(r, c.lic),
+      loggedInTeachers: at(r, c.li),
+      invitedStudents: at(r, c.inv),
+      outsideOntario: true,
+    }));
+}
+
+/** Either board layout, by its header. */
+export const parseAnyBoards = (text: string): PbiBoard[] =>
+  detectPowerBi(text) === "pbi-other" ? parsePbiAccounts(text) : parsePbiBoards(text);
+
+/** The region a Power BI file name says it is for: "Active Users (Alberta).csv".
+    Power BI's region exports share one layout, so the name is the only thing
+    that tells them apart. Null when the name names none. */
+export function regionFromName(name: string): Region | null {
+  const m = /\b(ontario|alberta|canada)\b/i.exec(name);
+  return m ? (m[1].toLowerCase() as Region) : null;
 }
 
 /** Subjects & Grade Interactions → rows. Department names may hold quoted

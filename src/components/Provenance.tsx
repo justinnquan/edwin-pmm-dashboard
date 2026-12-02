@@ -17,8 +17,8 @@ export function Provenance({ className = "" }: { className?: string }) {
     <p className={className} style={{ color: T.muted, lineHeight: 1.6, fontSize: 12 }}>
       {synthetic ? (
         <>
-          Prototype on seeded synthetic data. Figures are illustrative and must not be quoted as Edwin
-          performance. Design tokens are a placeholder pending the Phia system.
+          Sample: seeded synthetic data. Figures are illustrative and must not be quoted as Edwin
+          performance.
         </>
       ) : (
         <>

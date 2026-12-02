@@ -53,7 +53,11 @@ const ROWS: { term: string; body: string }[] = [
   },
   {
     term: "Logged-in teachers",
-    body: "From the Power BI board file exported that week. Weeks before those files began use the Ministry report's weekly logged-in count instead, which is counted to Wednesday and is a little narrower. The send week and its comparison weeks always use the same one, and the verdict says which.",
+    body: "From the Power BI board file exported that week. For Ontario, weeks before those files began use the Ministry report's weekly logged-in count instead, which is counted to Wednesday and is a little narrower. The send week and its comparison weeks always use the same one, and the verdict says which.",
+  },
+  {
+    term: "Region",
+    body: "Each send is judged in the region it went to (Ontario, Alberta or Canada), on that region's Power BI files: its weekly active teachers over its logged-in teachers. Canada's logged-in count is Ontario's board file plus Power BI's accounts in every other province. The return-rate, board and featured-course checks use Ontario-only data, so they don't run for an Alberta send. Alberta is a small group, so its weekly figures swing more and a send needs a bigger change to stand out.",
   },
   {
     term: "No clear change",

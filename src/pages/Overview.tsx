@@ -13,9 +13,21 @@ import { Link } from "react-router-dom";
 import { T, num } from "../theme/tokens";
 import { fmtShort } from "../lib/dates";
 import { int } from "../analytics/format";
-import { dataAsOf, funnel, overviewWeeks, recentSends, roomToGrow, weeklySource } from "../analytics/impact";
+import {
+  dataAsOf,
+  funnel,
+  overviewWeeks,
+  recentSends,
+  regionData,
+  regionsWithData,
+  REGION_LABEL,
+  roomToGrow,
+  weeklySource,
+} from "../analytics/impact";
+import type { Region } from "../data/schema";
 import { PBI, MINISTRY, SENDS } from "../analytics/importChecks";
 import { HowWeJudgeButton } from "../components/HowWeJudge";
+import { RegionSwitch, useRegion } from "../components/RegionSwitch";
 import { DivergingBar, Legend, NoWeeklyData, Section, SourceChip, TOOL_CHIP } from "../components/impactParts";
 
 const pctOf = (v: number | null) => (v == null ? "—" : `${Math.round(v * 100)}%`);
@@ -30,29 +42,37 @@ function niceMax(v: number): number {
 }
 
 export default function Overview() {
-  const d = weeklySource();
+  const base = weeklySource();
+  const available = useMemo(() => regionsWithData(base), [base]);
+  const [region, setRegion] = useRegion(available);
+  const d = regionData(base, region);
   const m = useMemo(
     () =>
-      d
+      d?.powerbi
         ? { asOf: dataAsOf(d), funnel: funnel(d), weeks: overviewWeeks(d), sends: recentSends(d), room: roomToGrow(5, d) }
         : null,
     [d]
   );
-  if (!d || !m) return <NoWeeklyData page="The Overview" />;
+  if (!base || !d || !m) return <NoWeeklyData page="The Overview" />;
   const f = m.funnel;
+  // The Ministry report and CST tracker are Ontario's; Alberta has neither.
+  const asOf = region === "alberta" ? m.asOf.filter((a) => a.label !== "Ministry report" && a.label !== "Return rate tracker") : m.asOf;
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap gap-2 items-center">
-        {m.asOf.map((a) => (
-          <span key={a.label} className="rounded-md" style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft, padding: "6px 10px", background: T.subtle }}>
-            {a.label}: {a.date ? fmtShort(a.date) : "not loaded"}
-          </span>
-        ))}
+      <div className="flex flex-wrap gap-3 items-center justify-between">
+        <div className="flex flex-wrap gap-2 items-center">
+          {asOf.map((a) => (
+            <span key={a.label} className="rounded-md" style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft, padding: "6px 10px", background: T.subtle }}>
+              {a.label}: {a.date ? fmtShort(a.date) : "not loaded"}
+            </span>
+          ))}
+        </div>
+        <RegionSwitch value={region} available={available} onChange={setRegion} />
       </div>
 
-      <Funnel f={f} />
-      <WeeklyChart weeks={m.weeks} />
+      <Funnel f={f} region={region} />
+      <WeeklyChart weeks={m.weeks} region={region} />
 
       <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))" }}>
         <Section
@@ -70,7 +90,8 @@ export default function Overview() {
         >
           {m.sends.length === 0 ? (
             <p style={{ margin: 0, fontSize: 15, color: T.soft }}>
-              No sends in the last six weeks of data. Sends are added on <Link to="/data">Data Import</Link>.
+              No {REGION_LABEL[region]} sends in the last six weeks of data. Sends, and the region each went to, are added on{" "}
+              <Link to="/data">Data Import</Link>.
             </p>
           ) : (
             <RecentSends rows={m.sends} />
@@ -83,7 +104,11 @@ export default function Overview() {
           right={<SourceChip source={PBI} />}
         >
           {m.room.length === 0 ? (
-            <p style={{ margin: 0, fontSize: 15, color: T.soft }}>Needs a Power BI board file.</p>
+            <p style={{ margin: 0, fontSize: 15, color: T.soft }}>
+              {region === "ontario"
+                ? "Needs a Power BI board file."
+                : "Classroom-teacher figures by board exist for Ontario only, so this is shown on Ontario."}
+            </p>
           ) : (
             <>
               {m.room.map((b) => {
@@ -115,16 +140,25 @@ export default function Overview() {
   );
 }
 
-function Funnel({ f }: { f: ReturnType<typeof funnel> }) {
+function Funnel({ f, region }: { f: ReturnType<typeof funnel>; region: Region }) {
   const base = f.classroom ?? f.loggedIn ?? f.activeYtd ?? 1;
+  const ontario = region === "ontario";
   const rows = [
-    { label: "Classroom teachers", value: f.classroom, rate: `Grade 1–8 classrooms plus secondary FTE${f.licensed ? ` · ${int(f.licensed)} licences` : ""}`, color: T.vizPale },
-    { label: "Logged in", value: f.loggedIn, rate: `${pctOf(f.loggedInOfClassroom)} of classroom teachers`, color: T.vizLight },
+    // Classroom-teacher counts exist for Ontario's boards only.
+    ...(ontario
+      ? [{ label: "Classroom teachers", value: f.classroom, rate: `Grade 1–8 classrooms plus secondary FTE${f.licensed ? ` · ${int(f.licensed)} licences` : ""}`, color: T.vizPale }]
+      : []),
+    {
+      label: "Logged in",
+      value: f.loggedIn,
+      rate: ontario ? `${pctOf(f.loggedInOfClassroom)} of classroom teachers` : f.licensed ? `of ${int(f.licensed)} licensed teachers` : "",
+      color: T.vizLight,
+    },
     { label: "Active this school year", value: f.activeYtd, rate: `${pctOf(f.ytdOfLoggedIn)} of logged in`, color: T.vizMid },
     { label: "Active last week", value: f.activeWeek, rate: `${pctOf(f.weekOfLoggedIn)} of logged in${f.week ? ` · week of ${fmtShort(f.week)}` : ""}`, color: T.up },
   ];
   return (
-    <Section title="From classroom to habit" right={<SourceChip source={PBI} />}>
+    <Section title={ontario ? "From classroom to habit" : `From logged in to habit · ${REGION_LABEL[region]}`} right={<SourceChip source={PBI} />}>
       <div className="flex flex-col gap-2.5">
         {rows.map((r) => (
           <div key={r.label} className="grid items-center gap-x-5 gap-y-1" style={{ gridTemplateColumns: "minmax(0, 1fr) minmax(180px, 260px)" }}>
@@ -142,28 +176,35 @@ function Funnel({ f }: { f: ReturnType<typeof funnel> }) {
         ))}
       </div>
       <p style={{ margin: 0, fontSize: 15, color: T.soft }}>
-        Logged-in teachers include some without their own class, so a few boards pass 100% of classroom teachers.
+        {ontario
+          ? "Logged-in teachers include some without their own class, so a few boards pass 100% of classroom teachers."
+          : region === "canada"
+            ? "Logged in: Ontario's board file plus Power BI's accounts in every other province. Classroom-teacher counts exist for Ontario only, so the funnel starts at logged in."
+            : "Logged in: Power BI's Alberta board file. Classroom-teacher counts exist for Ontario only, so the funnel starts at logged in."}
         {f.boardsAsOf && ` Board figures as of ${fmtShort(f.boardsAsOf)}.`}
-        {f.leftOut.length > 0 && ` Left out (no classroom figure): ${f.leftOut.join(", ")}.`}
+        {ontario && f.leftOut.length > 0 && ` Left out (no classroom figure): ${f.leftOut.join(", ")}.`}
+        {!f.boardsAsOf && !ontario && ` No ${REGION_LABEL[region]} board file loaded yet, so there's no logged-in count.`}
       </p>
     </Section>
   );
 }
 
-function WeeklyChart({ weeks }: { weeks: ReturnType<typeof overviewWeeks> }) {
+function WeeklyChart({ weeks, region }: { weeks: ReturnType<typeof overviewWeeks>; region: Region }) {
   const max = niceMax(weeks.reduce((a, w) => Math.max(a, w.wau ?? 0), 0));
   const H = 280;
   const ticks = [1, 2 / 3, 1 / 3, 0].map((x) => x * max);
   const partial = weeks.find((w) => !w.complete);
   return (
     <Section
-      title="Teachers using Edwin each week"
-      sub="Dark blue: teachers who came back. Light blue: teachers using it for the first time this school year. Above each week: what else happened."
+      title={`Teachers using Edwin each week · ${REGION_LABEL[region]}`}
+      sub={`Dark blue: teachers who came back. Light blue: teachers using it for the first time this school year. Above each week: what else happened${
+        region === "alberta" ? " (board switch-ons come from Ontario's Ministry report, so none are marked for Alberta)" : ""
+      }.`}
       right={
         <>
           <SourceChip source={PBI} />
           <SourceChip source={SENDS} />
-          <SourceChip source={MINISTRY} />
+          {region !== "alberta" && <SourceChip source={MINISTRY} />}
         </>
       }
     >

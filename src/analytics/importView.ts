@@ -87,15 +87,24 @@ export function sourceCards(input: InputFiles, today: string): Record<"ministry"
       newest: newest([pb?.active?.asOf, lastBoards?.asOf, lastSubjects?.asOf]),
       status: cardStatus(pb?.active?.asOf ?? null, today, false),
       files: [
-        pbFile("Active Users (teachers)", pb?.active),
-        pbFile("Board Licensing & Login (teachers)", lastBoards, pb?.boards?.length),
-        pbFile("Subjects & Grade Interactions (teachers)", lastSubjects, pb?.subjects?.length),
+        pbFile("Ontario · Active Users", pb?.active),
+        pbFile("Ontario · Board Level Data", lastBoards, pb?.boards?.length),
+        pbFile("Ontario · Subject Usage", lastSubjects, pb?.subjects?.length),
+        ...(["alberta", "canada"] as const).flatMap((r) => {
+          const p = input.powerbiRegions?.[r];
+          const name = r === "alberta" ? "Alberta" : "Canada";
+          return [
+            pbFile(`${name} · Active Users`, p?.active),
+            pbFile(`${name} · Board Level Data`, lastOf(p?.boards), p?.boards?.length),
+            pbFile(`${name} · Subject Usage`, lastOf(p?.subjects), p?.subjects?.length),
+          ];
+        }),
       ],
     },
     cst: {
       newest: cstLast?.asOf ?? null,
       status: cardStatus(cstLast?.asOf ?? null, today, true),
-      files: [{ name: "Per-board CSV from the tracker", present: !!cstLast, note: cstLast ? `exported ${fmtShort(cstLast.asOf)} · ${input.cst!.length} kept` : "not loaded" }],
+      files: [{ name: "History CSV (ontario-return-rate-history.csv)", present: !!cstLast, note: cstLast ? `exported ${fmtShort(cstLast.asOf)} · ${input.cst!.length} kept` : "not loaded" }],
     },
     campaigns: {
       newest: newest([dripLast?.asOf, sendNewest]),

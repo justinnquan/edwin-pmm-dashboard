@@ -160,6 +160,7 @@ export function buildInput(input: InputFiles, labelFor?: (year: string) => strin
     sources[i] = {
       ...sources[i],
       powerbi: weekly.powerbi,
+      powerbiRegions: Object.keys(weekly.powerbiRegions).length ? weekly.powerbiRegions : undefined,
       cst: weekly.cst,
       sends: weekly.sends,
       drip: weekly.drip,

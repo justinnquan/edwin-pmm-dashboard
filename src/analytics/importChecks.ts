@@ -38,10 +38,20 @@ export function pbiTotals(s: PbiBoardSnapshot): {
   loggedIn: number;
   licensed: number;
   leftOut: string[];
+  /** Accounts outside Ontario, counted in `loggedIn` and `licensed` only. */
+  outside: number;
 } {
-  let classroomTeachers = 0, loggedIn = 0, licensed = 0;
+  let classroomTeachers = 0, loggedIn = 0, licensed = 0, outside = 0;
   const leftOut: string[] = [];
   for (const b of s.boards) {
+    // Accounts outside Ontario (a Canada or Alberta snapshot) have no
+    // classroom figure by design: their logins count, nothing else.
+    if (b.outsideOntario) {
+      loggedIn += b.loggedInTeachers ?? 0;
+      licensed += b.licensedTeachers ?? 0;
+      outside++;
+      continue;
+    }
     if (b.classroomTeachers == null) {
       leftOut.push(b.name);
       continue;
@@ -50,7 +60,7 @@ export function pbiTotals(s: PbiBoardSnapshot): {
     loggedIn += b.loggedInTeachers ?? 0;
     licensed += b.licensedTeachers ?? 0;
   }
-  return { boards: s.boards.length - leftOut.length, classroomTeachers, loggedIn, licensed, leftOut };
+  return { boards: s.boards.length - leftOut.length - outside, classroomTeachers, loggedIn, licensed, leftOut, outside };
 }
 
 export function weeklyFindings(w: WeeklyParse, edu: BoardReport | undefined): Finding[] {
@@ -106,7 +116,7 @@ export function weeklyFindings(w: WeeklyParse, edu: BoardReport | undefined): Fi
       const all = matchBoards(ministryNames, canon).unmatched;
       // Power BI's board file holds the English boards and school
       // authorities only; the French boards are expected to be missing.
-      const french = all.filter((n) => /^conseil/i.test(n));
+      const french = all.filter((n) => /^conseil\b/i.test(n));
       const um = all.filter((n) => !french.includes(n));
       if (french.length)
         f("info", MINISTRY, `${french.length} French-language board${french.length === 1 ? " is" : "s are"} in the Ministry report but not in Power BI's board file, so ${french.length === 1 ? "it has" : "they have"} no classroom-teacher figure. Expected.`);
@@ -123,6 +133,61 @@ export function weeklyFindings(w: WeeklyParse, edu: BoardReport | undefined): Fi
     }
   }
 
+  /* --- Power BI · Alberta and Canada ----------------------------------------- */
+  const regionName = { alberta: "Alberta", canada: "Canada" } as const;
+  for (const r of ["alberta", "canada"] as const) {
+    const p = w.powerbiRegions[r];
+    const file = `${PBI} · ${regionName[r]}`;
+    if (!p) continue;
+    const done = p.weeks.filter((x) => x.complete);
+    if (done.length)
+      f("ok", file, `${done.length} complete weeks of weekly active teachers, ${fmtShort(done[0].week)} to ${fmtShort(done[done.length - 1].week)}.`);
+    else f("info", file, `No Active Users (${regionName[r]}) loaded, so ${regionName[r]} sends can't be checked against teacher activity.`);
+    const latest = p.boards[p.boards.length - 1];
+    if (latest) {
+      const t = pbiTotals(latest);
+      f(
+        "ok",
+        file,
+        r === "canada"
+          ? `Board files of ${fmtShort(latest.asOf)}: Ontario's ${t.boards} boards plus ${t.outside} accounts in other provinces add up to ${int(t.loggedIn)} logged-in teachers across Canada.`
+          : `Board file of ${fmtShort(latest.asOf)}: ${t.outside + t.boards} accounts add up to ${int(t.loggedIn)} logged-in teachers.`
+      );
+    } else if (done.length)
+      f(
+        "warning",
+        file,
+        `No board file for ${regionName[r]}, so there's no ${regionName[r]} logged-in count and every ${regionName[r]} send reads "Can't tell".`,
+        `Export "Board Level Data (${regionName[r]})" from Power BI with the same weekly pull.`
+      );
+    if (r === "canada" && w.canadaUnpaired.length)
+      f(
+        "warning",
+        file,
+        `The Canada board file of ${list(w.canadaUnpaired.map(fmtShort))} lists only the provinces outside Ontario, and no Ontario board file was loaded the same week, so it isn't used: Canada's total would be short by all of Ontario.`,
+        "Load the Ontario board file from the same pull alongside it."
+      );
+    if (r === "alberta" && done.length)
+      f("info", file, "Alberta is a small group of teachers, so its week-to-week figures swing more. An Alberta send needs a bigger change to read Above or Below expected.");
+  }
+
+  // A file loaded under the wrong region shows up as a region larger than
+  // Canada. Every week should have Ontario ≤ Canada and Alberta ≤ Canada.
+  const ca = w.powerbiRegions.canada?.weeks;
+  if (ca?.length) {
+    const caBy = new Map(ca.map((x) => [x.week, x.wau]));
+    for (const [name, weeks] of [["Ontario", w.powerbi?.weeks ?? []], ["Alberta", w.powerbiRegions.alberta?.weeks ?? []]] as const) {
+      const bad = weeks.filter((x) => x.wau != null && caBy.get(x.week) != null && x.wau > caBy.get(x.week)!);
+      if (bad.length)
+        f(
+          "warning",
+          PBI,
+          `${name}'s weekly active teachers are above Canada's in ${bad.length} week${bad.length === 1 ? "" : "s"}. A file may be under the wrong region.`,
+          "Check that each Active Users file name says its region: (Ontario), (Alberta) or (Canada)."
+        );
+    }
+  }
+
   if (pb && edu)
     f(
       "info",
@@ -136,13 +201,13 @@ export function weeklyFindings(w: WeeklyParse, edu: BoardReport | undefined): Fi
   if (w.cst) {
     const boards = new Set(w.cst.rows.map((r) => r.board)).size;
     const days = new Set(w.cst.rows.map((r) => r.date)).size;
-    f("ok", CST, `${boards} boards over ${days} day${days === 1 ? "" : "s"}, to ${w.cst.asOf ? fmtShort(w.cst.asOf) : "—"}. Shown as CST reports them.`);
+    f("ok", CST, `${boards} boards over ${days} day${days === 1 ? "" : "s"}, to ${w.cst.asOf ? fmtShort(w.cst.asOf) : "—"}. Return rates use the tracker's rule: seen in the last N school days ÷ seen since Aug 1 (capped at classroom teachers).`);
     if (w.cstUnrecognised.length)
       f(
         "warning",
         CST,
         `Unrecognised columns: ${list(w.cstUnrecognised, 10)}.`,
-        "The tracker's download columns aren't confirmed yet. Add their names to the aliases in src/data/file/cst.ts."
+        "These columns aren't read. If the tracker's download changed, add the new names to the aliases in src/data/file/cst.ts."
       );
     if (days < 6)
       f("info", CST, "Fewer than six days of tracker history, so the day-by-day check on a send (5 school days before vs 5 after) can't run yet. It builds up with each download.");

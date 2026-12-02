@@ -236,4 +236,39 @@ Building,Toronto CDSB,Lead B,4500,2800,9%,25%,37%,52%,62%,0.12,0.42,T1,z
   W("cst-history.csv", h);
 }
 
+// CST tracker download, as confirmed on the Dec 2026 pull: three files.
+// d1–d20 and aug1 are COUNTS of teachers. Made-up boards and numbers.
+{
+  const head = "board,lead,tier,classrooms,accounts,ever,d1,d5,d10,d20,aug1";
+  const B = [
+    ["Algoma DSB", "Lead A", "T2", 600, 700, 520],
+    ["Toronto DSB", "Lead B", "T1", 13000, 15000, 9400],
+  ];
+  const rows = [];
+  ["2026-11-23", "2026-11-24", "2026-11-25", "2026-11-26", "2026-11-27", "2026-11-30"].forEach((day, i) =>
+    B.forEach(([b, l, t, cls, acc, ever]) => {
+      const aug1 = Math.round(ever * 0.95);
+      rows.push([day, b, l, t, cls, acc, ever, Math.round(aug1 * (0.1 + i * 0.01)), Math.round(aug1 * 0.3), Math.round(aug1 * 0.45), Math.round(aug1 * 0.6), aug1].join(","));
+    })
+  );
+  const NL = String.fromCharCode(10);
+  W("cst-ken-history.csv", "date," + head + NL + rows.join(NL) + NL);
+  W("cst-ken-boards.csv", head + NL + rows.slice(-2).map((r) => r.split(",").slice(1).join(",")).join(NL) + NL);
+  W(
+    "cst-ken-windows.csv",
+    "date,s1,s5,s10,s20,prev1,prev5,prev10,prev20,prevwk,updated" + NL +
+      "2026-11-30,2026-11-30,2026-11-24,2026-11-17,2026-11-03,2026-11-27,2026-11-23,2026-11-16,,2026-11-23,2026-12-01T13:00:00Z" + NL
+  );
+}
+
+// Power BI "Other Provinces Board Level Data": recognised and set aside.
+W(
+  "pbi-other.csv",
+  BOM +
+    `Account Name,Parent Account,Licensed Admins,Purchased Teachers,Licensed Teachers,% of Purchased Invited,Logged In Teachers,Teacher Login Rate,Licensed Support,Invited Students
+Example School Dist #1,"",3,200,180,90.0%,120,66.7%,2,40
+Example Catholic Schools - St Example,,1,50,45,90.0%,30,66.7%,0,10
+`
+);
+
 console.log("Wrote", fs.readdirSync(dir).length, "fixtures to", dir);

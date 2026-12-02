@@ -41,8 +41,8 @@ export class ErrorBoundary extends Component<Props, State> {
             Something went wrong rendering this view
           </div>
           <div className="mt-1 text-sm" style={{ color: T.muted, lineHeight: 1.6, maxWidth: 560 }}>
-            This is a prototype on synthetic data. Try another section from the left, or adjust the
-            filters. The error was logged to the browser console.
+            Try another section from the left, or reload the page. The error was logged to the
+            browser console.
           </div>
           <pre
             className="mt-3 rounded p-3 text-xs"

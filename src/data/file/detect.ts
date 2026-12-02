@@ -6,7 +6,7 @@
 =========================================================================== */
 import { classifyEduTab, type EduTab } from "./edu";
 import { detectPowerBi, type PowerBiKind } from "./powerbi";
-import { detectCst } from "./cst";
+import { detectCst, detectCstLatestCounts, detectCstWindows } from "./cst";
 import { detectCampaignExport, type CampaignLayout } from "./campaignExports";
 
 export type ImportCard = "ministry" | "powerbi" | "cst" | "campaigns";
@@ -16,6 +16,8 @@ export type FileKind =
   | "edu-workbook"
   | PowerBiKind
   | "cst"
+  | "cst-latest"
+  | "cst-windows"
   | CampaignLayout;
 
 export interface Detected {
@@ -35,7 +37,10 @@ const LABEL: Record<FileKind, string> = {
   "pbi-boards": "Power BI · Board Licensing & Login",
   "pbi-subjects": "Power BI · Subjects & Grade Interactions",
   "pbi-total": "Power BI · Total Licensing & Login (not used)",
+  "pbi-other": "Power BI · Board Level Data (accounts outside Ontario)",
   cst: "Return rate tracker (CST)",
+  "cst-latest": "Return rate tracker · per-board file — not needed: it repeats the newest day of the history file. Load ontario-return-rate-history.csv",
+  "cst-windows": "Return rate tracker · window dates — not needed",
   "pardot-email": "Pardot email report",
   "pardot-automation": "Pardot automation report (drip)",
   "pardot-program": "Pardot engagement program report (drip)",
@@ -53,6 +58,8 @@ export function detectFile(text: string): Detected | null {
   const camp = detectCampaignExport(text);
   if (camp) return make("campaigns", camp);
   if (detectCst(text)) return make("cst", "cst");
+  if (detectCstLatestCounts(text)) return make("cst", "cst-latest");
+  if (detectCstWindows(text)) return make("cst", "cst-windows");
   return null;
 }
 
