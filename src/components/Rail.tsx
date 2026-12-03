@@ -6,7 +6,7 @@
 import { NavLink } from "react-router-dom";
 import { T, eyebrow } from "../theme/tokens";
 import { NAV } from "./nav";
-import { SourceToggle } from "./SourceToggle";
+import { DataStatus } from "./DataStatus";
 import { Icon } from "./Icon";
 import { EdwinLogo } from "./EdwinLogo";
 
@@ -57,7 +57,7 @@ export function Rail() {
         <div className="mb-2" style={eyebrow}>
           Data
         </div>
-        <SourceToggle />
+        <DataStatus />
         <div className="mt-3 text-xs" style={{ color: T.muted, fontFamily: T.fontUI }}>
           v{__APP_VERSION__}
         </div>

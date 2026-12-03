@@ -26,7 +26,7 @@ export function LiveGate() {
   if (live.status === "locked") {
     return (
       <EmptyState title="Live data is password protected">
-        Enter the Live password to see the real 25/26 Edwin data. It is remembered in this browser.
+        Enter the Live password to see the real Edwin data. It is remembered in this browser.
         <form
           className="mt-3 flex flex-wrap items-center gap-2"
           onSubmit={(e) => {

@@ -10,8 +10,6 @@ import type { CheckResult, VerdictKind } from "../analytics/impact";
 import { CST, MINISTRY, PBI, SENDS } from "../analytics/importChecks";
 import type { SendTool } from "../data/schema";
 import { Card } from "./primitives";
-import { useDataSource } from "../state/dataStore";
-
 const CHIP: Record<string, { fg: string; bg: string }> = {
   [PBI]: { fg: T.pbiFg, bg: T.pbiBg },
   [MINISTRY]: { fg: T.navy, bg: T.blue100 },
@@ -145,23 +143,16 @@ export function Legend({ items }: { items: { label: string; color: string; chip?
   );
 }
 
-/** Shown on Sample, and on Live or Preview before any weekly file is in. */
+/** Shown on Live or Preview before any weekly file is in. */
 export function NoWeeklyData({ page }: { page: string }) {
-  const mode = useDataSource((s) => s.mode);
   return (
     <Card className="p-6">
       <div className="text-lg font-bold" style={{ color: T.ink }}>
-        {mode === "sample" ? "Switch to Live to see this" : "No weekly data yet"}
+        No weekly data yet
       </div>
       <p className="mt-1 text-base" style={{ color: T.soft, lineHeight: 1.6, maxWidth: 620, margin: "4px 0 0" }}>
         {page} reads the weekly Power BI, Ministry and campaign files.{" "}
-        {mode === "sample" ? (
-          "Sample data doesn't include them. Switch to Live to see them."
-        ) : (
-          <>
-            Load this week's files on <Link to="/data">Data Import</Link> and publish, or preview them there.
-          </>
-        )}
+        Load this week's files on <Link to="/data">Data Import</Link> and publish, or preview them there.
       </p>
     </Card>
   );

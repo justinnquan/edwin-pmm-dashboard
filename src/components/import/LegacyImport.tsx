@@ -261,8 +261,7 @@ function Report({ report, raw }: { report: LoadReport; raw: InputFiles | null })
             {swapped ? "Previewing this data" : "Preview in this tab"}
           </button>
           <p className="mt-2 text-sm" style={{ color: T.soft, lineHeight: 1.6 }}>
-            Replaces the dashboard's data in this tab only. Nothing is uploaded, and choosing Sample
-            or Live in the rail leaves the preview. The gate thresholds (minimum sample and activity
+            Replaces the dashboard's data in this tab only. Nothing is uploaded, and "Back to Live" in the rail leaves the preview. The gate thresholds (minimum sample and activity
             volume) were calibrated against synthetic magnitudes, so expect to re-tune them against
             the real noise floor before trusting any verdict.
           </p>
@@ -547,7 +546,7 @@ export function LegacyImport() {
   // Keep the raw text so a successful import can be persisted for the session.
   const [raw, setRaw] = useState<InputFiles | null>(null);
   const [busy, setBusy] = useState(false);
-  const { label, mode, live, toSample } = useDataSource();
+  const { label, mode, live } = useDataSource();
   const [origin, setOrigin] = useState("");
   // Remounts the report for each new result, so its Preview / Publish state
   // never carries over from the previous one.

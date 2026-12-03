@@ -145,7 +145,7 @@ export default function Boards() {
         </Section>
       </div>
 
-      <BoardTable rows={v.rows} region={region} base={v.base} showCst={region !== "alberta"} />
+      <BoardTable rows={v.rows} region={region} base={v.base} showCst={region !== "alberta"} stickiness={v.stickiness} />
     </div>
   );
 }
@@ -202,7 +202,11 @@ function Histogram({ bins }: { bins: HistBin[] }) {
   );
 }
 
-function BoardTable({ rows, region, base, showCst }: { rows: BoardRowView[]; region: string; base: ReachBase; showCst: boolean }) {
+/** Ken's tracker columns, in his order. Rates are fractions; DAU/MAU and WAU/MAU are ratios. */
+const CST_RATES = ["back1", "back5", "back10", "back20", "reach"] as const;
+const CST_RATIOS = ["dauMau", "wauMau"] as const;
+
+function BoardTable({ rows, region, base, showCst, stickiness }: { rows: BoardRowView[]; region: string; base: ReachBase; showCst: boolean; stickiness: boolean }) {
   const [sort, setSort] = useState<{ key: BoardSortKey; desc: boolean }>({ key: "gap", desc: true });
   const sorted = useMemo(() => sortBoardRows(rows, sort.key, sort.desc), [rows, sort]);
   const ontario = region === "ontario";
@@ -216,12 +220,23 @@ function BoardTable({ rows, region, base, showCst }: { rows: BoardRowView[]; reg
   ];
   const cst: typeof cols = showCst
     ? [
-        { key: "back20", label: "Back, 20 days", align: "right" },
+        { key: "tier", label: "Tier", align: "left" },
         { key: "lead", label: "Success lead", align: "left" },
+        { key: "back1", label: "1 day", align: "right" },
+        { key: "back5", label: "5 days", align: "right" },
+        { key: "back10", label: "10 days", align: "right" },
+        { key: "back20", label: "20 days", align: "right" },
+        { key: "reach", label: "Since Aug 1", align: "right" },
+        ...(stickiness
+          ? [
+              { key: "dauMau" as const, label: "DAU/MAU", align: "right" as const },
+              { key: "wauMau" as const, label: "WAU/MAU", align: "right" as const },
+            ]
+          : []),
       ]
     : [];
-  const click = (key: BoardSortKey) =>
-    setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: key !== "name" && key !== "lead" }));
+  const text = (key: BoardSortKey) => key === "name" || key === "lead" || key === "tier";
+  const click = (key: BoardSortKey) => setSort((s) => (s.key === key ? { key, desc: !s.desc } : { key, desc: !text(key) }));
   const th = (c: (typeof cols)[number]) => (
     <th
       key={c.key}
@@ -252,7 +267,7 @@ function BoardTable({ rows, region, base, showCst }: { rows: BoardRowView[]; reg
         {rows.length} rows. Click a column to sort; rows with no figure for it go last.
       </span>
       <div style={{ overflow: "auto", maxHeight: 520 }}>
-        <table className="phia-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 15, minWidth: showCst ? 1000 : 820 }}>
+        <table className="phia-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 15, minWidth: showCst ? (stickiness ? 1560 : 1400) : 820 }}>
           <thead>
             <tr style={{ fontFamily: T.fontUI, fontSize: 10, fontWeight: 700, letterSpacing: "0.05em", textTransform: "uppercase" }}>
               <th colSpan={cols.length} style={{ textAlign: "center", padding: "6px 8px", background: T.pbiBg, color: T.pbiFg }}>
@@ -284,8 +299,19 @@ function BoardTable({ rows, region, base, showCst }: { rows: BoardRowView[]; reg
                 <td style={{ padding: "9px 8px", textAlign: "right", fontWeight: 600, color: T.ink }}>{r.gap == null ? "—" : int(r.gap)}</td>
                 {showCst && (
                   <>
-                    <td style={{ padding: "9px 8px", textAlign: "right" }}>{r.ontario ? pctOf(r.back20) : ""}</td>
-                    <td style={{ padding: "9px 8px", color: T.soft }}>{r.lead ?? (r.ontario ? "—" : "")}</td>
+                    <td style={{ padding: "9px 8px", color: T.soft }}>{r.tier ?? (r.ontario ? "—" : "")}</td>
+                    <td style={{ padding: "9px 8px", color: T.soft, whiteSpace: "nowrap" }}>{r.lead ?? (r.ontario ? "—" : "")}</td>
+                    {CST_RATES.map((key) => (
+                      <td key={key} style={{ padding: "9px 8px", textAlign: "right", fontWeight: key === "back20" ? 600 : undefined, color: key === "back20" ? T.ink : undefined }}>
+                        {r.ontario ? pctOf(r[key]) : ""}
+                      </td>
+                    ))}
+                    {stickiness &&
+                      CST_RATIOS.map((key) => (
+                        <td key={key} style={{ padding: "9px 8px", textAlign: "right" }}>
+                          {r.ontario ? (r[key] == null ? "—" : r[key]!.toFixed(2)) : ""}
+                        </td>
+                      ))}
                   </>
                 )}
               </tr>

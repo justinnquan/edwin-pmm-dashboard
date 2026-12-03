@@ -24,8 +24,10 @@ import {
   roomToGrow,
   weeklySource,
 } from "../analytics/impact";
+import { returnsView, type ReturnGroup, type ReturnsView } from "../analytics/returns";
 import type { Region } from "../data/schema";
-import { PBI, MINISTRY, SENDS } from "../analytics/importChecks";
+import { CST, PBI, MINISTRY, SENDS } from "../analytics/importChecks";
+import { CartesianGrid, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { HowWeJudgeButton } from "../components/HowWeJudge";
 import { RegionSwitch, useRegion } from "../components/RegionSwitch";
 import { DivergingBar, Legend, NoWeeklyData, Section, SourceChip, TOOL_CHIP } from "../components/impactParts";
@@ -49,9 +51,9 @@ export default function Overview() {
   const m = useMemo(
     () =>
       d?.powerbi
-        ? { asOf: dataAsOf(d), funnel: funnel(d), weeks: overviewWeeks(d), sends: recentSends(d), room: roomToGrow(5, d) }
+        ? { asOf: dataAsOf(d), funnel: funnel(d), weeks: overviewWeeks(d), sends: recentSends(d), room: roomToGrow(5, d), returns: returnsView(region, d) }
         : null,
-    [d]
+    [d, region]
   );
   if (!base || !d || !m) return <NoWeeklyData page="The Overview" />;
   const f = m.funnel;
@@ -74,6 +76,8 @@ export default function Overview() {
 
       <Funnel f={f} region={region} />
       <WeeklyChart weeks={m.weeks} region={region} />
+      {/* Ken's tracker covers Ontario's boards only, so Alberta has no panel. */}
+      {region !== "alberta" && <ReturnsPanel v={m.returns} region={region} />}
 
       <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 420px), 1fr))" }}>
         <Section
@@ -294,6 +298,133 @@ function WeeklyChart({ weeks, region }: { weeks: ReturnType<typeof overviewWeeks
         ]}
       />
     </Section>
+  );
+}
+
+/** The four return windows, lightest (1 day) to darkest (20 days). */
+const RETURN_LINES = [
+  { key: "d1", label: "1 day", color: T.vizLight },
+  { key: "d5", label: "5 days", color: T.vizMid },
+  { key: "d10", label: "10 days", color: T.up },
+  { key: "d20", label: "20 days", color: T.navy },
+] as const;
+const shortDate = (s: string) => fmtShort(s).replace(/, \d{4}$/, "");
+
+function ReturnsPanel({ v, region }: { v: ReturnsView | null; region: Region }) {
+  const title = `Teachers coming back · Ontario boards${region === "canada" ? " (the tracker covers Ontario only)" : ""}`;
+  if (!v)
+    return (
+      <Section title={title} right={<SourceChip source={CST} />}>
+        <p style={{ margin: 0, fontSize: 15, color: T.soft }}>
+          Load Ken's return-rate tracker download (<code>ontario-return-rate-history.csv</code>) on <Link to="/data">Data Import</Link>.
+        </p>
+      </Section>
+    );
+  const pts = (x: number | null, y: number | null) => (x == null || y == null ? null : (x - y) * 100);
+  return (
+    <Section
+      title={title}
+      sub={`Ken's tracker, ${v.boards} boards, as of ${fmtShort(v.asOf)}. Each board's rate by the tracker's rule, weighted by classroom teachers.`}
+      right={<SourceChip source={CST} />}
+    >
+      <div className="grid gap-3" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))" }}>
+        {v.tiles.map((t) => {
+          const ch = pts(t.rate, t.prev);
+          return (
+            <div key={t.key} className="flex flex-col gap-0.5 rounded-lg" style={{ padding: "12px 14px", background: T.bg, border: `1px solid ${T.border}` }}>
+              <span style={{ fontFamily: T.fontUI, fontSize: 12, fontWeight: 700, color: T.soft, textTransform: "uppercase", letterSpacing: "0.04em" }}>{t.label}</span>
+              <span style={{ ...num, fontSize: 28, fontWeight: 700, color: T.ink }}>{pctOf(t.rate)}</span>
+              <span style={{ fontSize: 13, color: T.soft, lineHeight: 1.35 }}>{t.hint}</span>
+              <span style={{ ...num, fontSize: 13, fontWeight: 600, color: ch == null || Math.abs(ch) < 0.05 ? T.muted : ch > 0 ? T.up : T.down }}>
+                {ch == null
+                  ? "No reading a week earlier"
+                  : Math.abs(ch) < 0.05
+                    ? `No change since ${shortDate(v.prevDate!)}`
+                    : `${ch > 0 ? "+" : "−"}${Math.abs(ch).toFixed(1)} pts since ${shortDate(v.prevDate!)}`}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      <div>
+        <div style={{ fontSize: 16, fontWeight: 600, color: T.ink, marginBottom: 6 }}>Return rates, tracker day by tracker day</div>
+        {v.series.length < 2 ? (
+          <p style={{ margin: 0, fontSize: 15, color: T.soft }}>The trend needs at least two tracker days.</p>
+        ) : (
+          <div style={{ height: 260 }} role="img" aria-label={`Lines of the 1, 5, 10 and 20-day return rates from ${fmtShort(v.series[0].date)} to ${fmtShort(v.asOf)}${v.sends.length ? `, with ${v.sends.length} send${v.sends.length === 1 ? "" : "s"} marked` : ""}`}>
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={v.series} margin={{ top: 18, right: 16, bottom: 0, left: 0 }}>
+                <CartesianGrid stroke={T.subtle} vertical={false} />
+                <XAxis dataKey="date" tickFormatter={shortDate} tick={{ fontSize: 11, fill: T.muted }} tickLine={false} axisLine={{ stroke: T.faint }} minTickGap={16} />
+                <YAxis domain={[0, 1]} tickFormatter={(x: number) => `${Math.round(x * 100)}%`} tick={{ fontSize: 11, fill: T.muted }} tickLine={false} axisLine={false} width={44} />
+                <Tooltip
+                  formatter={(x: number, name: string) => [pctOf(x), RETURN_LINES.find((l) => l.key === name)?.label ?? name]}
+                  labelFormatter={(x: string) => fmtShort(x)}
+                  contentStyle={{ fontFamily: T.fontUI, fontSize: 12 }}
+                />
+                {v.sends.map((s, i) => (
+                  <ReferenceLine key={`${s.date}:${i}`} x={s.date} stroke={T.caution} strokeDasharray="4 3" label={{ value: "Send", position: "top", fontSize: 10, fill: T.caution }} />
+                ))}
+                {RETURN_LINES.map((l) => (
+                  <Line key={l.key} dataKey={l.key} stroke={l.color} strokeWidth={l.key === "d20" ? 2.5 : 2} dot={false} isAnimationActive={false} connectNulls />
+                ))}
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        )}
+        <Legend
+          items={[
+            ...RETURN_LINES.map((l) => ({ label: `Back within ${l.label}`, color: l.color })),
+            ...(v.sends.length ? [{ label: v.sends.length <= 3 ? v.sends.map((s) => s.name).join(", ") : `${v.sends.length} sends that reached Ontario boards`, color: T.cautionBg, chip: "Send", fg: T.caution }] : []),
+          ]}
+        />
+      </div>
+
+      <div className="grid gap-6" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 380px), 1fr))" }}>
+        <GroupTable title="By tier" rows={v.byTier} />
+        <GroupTable title="By success lead" rows={v.byLead} />
+      </div>
+
+      <p style={{ margin: 0, fontSize: 14, color: T.soft, lineHeight: 1.5 }}>
+        A board's rate: teachers seen in the window ÷ teachers seen since Aug 1, that base capped at the board's classroom teachers and the
+        rate at 100%. The same rule as a send's "The days after" check. Board by board on <Link to="/boards">Boards</Link>.
+        {!v.stickiness && " DAU/MAU and WAU/MAU aren't in the tracker's download, so they aren't shown."}
+      </p>
+    </Section>
+  );
+}
+
+function GroupTable({ title, rows }: { title: string; rows: ReturnGroup[] }) {
+  const cell = { padding: "8px 8px", textAlign: "right" as const };
+  return (
+    <div>
+      <div style={{ fontSize: 16, fontWeight: 600, color: T.ink, marginBottom: 6 }}>{title}</div>
+      <table className="phia-table" style={{ width: "100%", borderCollapse: "collapse", fontSize: 15 }}>
+        <thead>
+          <tr style={{ fontFamily: T.fontUI, fontSize: 12, color: T.soft }}>
+            <th style={{ ...cell, textAlign: "left" }}>{title.replace("By ", "").replace(/^./, (c) => c.toUpperCase())}</th>
+            <th style={cell}>Boards</th>
+            <th style={cell}>Classroom teachers</th>
+            <th style={cell}>1 day</th>
+            <th style={cell}>20 days</th>
+            <th style={cell}>Since Aug 1</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r) => (
+            <tr key={r.name} style={{ borderTop: `1px solid ${T.subtle}`, ...num, fontFamily: T.font }}>
+              <td style={{ ...cell, textAlign: "left", fontWeight: 600, color: T.ink }}>{r.name}</td>
+              <td style={cell}>{r.boards}</td>
+              <td style={cell}>{int(r.classrooms)}</td>
+              <td style={cell}>{pctOf(r.d1)}</td>
+              <td style={{ ...cell, fontWeight: 600, color: T.ink }}>{pctOf(r.d20)}</td>
+              <td style={cell}>{pctOf(r.reach)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
   );
 }
 

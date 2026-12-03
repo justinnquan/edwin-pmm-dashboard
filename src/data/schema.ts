@@ -528,7 +528,7 @@ export interface DataSource {
   /** Board-level uptake, where the source carries it. */
   readonly boards?: BoardReport;
 
-  /* v0.6.0. Optional, so Sample and 2025/26 carry none of them. */
+  /* v0.6.0. Optional, so the synthetic placeholder and 2025/26 carry none of them. */
   readonly powerbi?: PowerBiData;
   /** Power BI for Alberta and for Canada. `powerbi` above is Ontario. */
   readonly powerbiRegions?: Partial<Record<OtherRegion, PowerBiData>>;

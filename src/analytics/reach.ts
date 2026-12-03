@@ -18,6 +18,7 @@ import { boardKey } from "../data/file/boardNames";
 import { pbiTotals } from "./importChecks";
 import { REGION_LABEL, REGIONS, returnRate, weeklySource, type ImpactData } from "./impact";
 import { int } from "./format";
+import { reachRate } from "./returns";
 import { fmtShort } from "../lib/dates";
 
 export type ReachBase = "classroom" | "licensed";
@@ -54,8 +55,17 @@ export interface BoardRowView {
   share: number | null;
   /** Base minus logged in, floored at 0. Null where there's no base. */
   gap: number | null;
-  /** CST: teachers back in the last 20 school days, as a share. */
+  /** CST: teachers back in the last N school days, as a share (the tracker's rule). */
+  back1: number | null;
+  back5: number | null;
+  back10: number | null;
   back20: number | null;
+  /** CST: teachers seen since Aug 1, as a share of classroom teachers. */
+  reach: number | null;
+  /** CST: daily and weekly over monthly actives, only when the file carries them. */
+  dauMau: number | null;
+  wauMau: number | null;
+  tier: string | null;
   lead: string | null;
 }
 
@@ -76,6 +86,8 @@ export interface BoardsView {
   cstAsOf: string | null;
   /** CST rows whose board name matched no Power BI board. */
   cstUnmatched: string[];
+  /** Whether any row carries DAU/MAU or WAU/MAU (not in the tracker's download). */
+  stickiness: boolean;
 }
 
 /** CST's newest day per board, keyed by board name. */
@@ -105,7 +117,14 @@ function rowOf(b: PbiBoard, base: ReachBase, cst: Map<string, CstBoardDay> | nul
     base: denom ?? null,
     share: denom && li != null ? li / denom : null,
     gap: denom != null && li != null ? Math.max(0, denom - li) : null,
+    back1: c ? returnRate(c, 1) : null,
+    back5: c ? returnRate(c, 5) : null,
+    back10: c ? returnRate(c, 10) : null,
     back20: c ? returnRate(c, 20) : null,
+    reach: c ? reachRate(c) : null,
+    dauMau: c?.dauMau ?? null,
+    wauMau: c?.wauMau ?? null,
+    tier: c?.tier ?? null,
     lead: c?.lead ?? null,
   };
 }
@@ -191,11 +210,11 @@ export function boardsView(region: Region, wanted: ReachBase, data: ImpactData |
       cst.asOf
         ? {
             title: "Return rates come from CST",
-            body: `"Back, 20 days" and the success lead are Ken's tracker as of ${fmtShort(cst.asOf)}: teachers back in the last 20 school days, as a share of teachers seen since Aug 1 (capped at the board's classrooms), by the tracker's own rule. Ontario boards only.`,
+            body: `The tracker columns are Ken's tracker as of ${fmtShort(cst.asOf)}. 1 to 20 days: teachers back in that many school days, as a share of teachers seen since Aug 1 (capped at the board's classrooms). Since Aug 1: teachers seen, as a share of classroom teachers. Ontario boards only.`,
           }
         : {
             title: "Return rates come from CST",
-            body: "Load Ken's tracker on Data Import to fill the return-rate and success-lead columns. Ontario boards only.",
+            body: "Load Ken's tracker on Data Import to fill the return-rate, tier and success-lead columns. Ontario boards only.",
           }
     );
   }
@@ -230,14 +249,17 @@ export function boardsView(region: Region, wanted: ReachBase, data: ImpactData |
     notes,
     cstAsOf: cstOn ? cst.asOf : null,
     cstUnmatched: unmatched.sort(),
+    stickiness: all.some((r) => r.dauMau != null || r.wauMau != null),
   };
 }
 
-export type BoardSortKey = "name" | "licensed" | "classroom" | "loggedIn" | "share" | "gap" | "back20" | "lead";
+export type BoardSortKey =
+  | "name" | "licensed" | "classroom" | "loggedIn" | "share" | "gap"
+  | "tier" | "lead" | "back1" | "back5" | "back10" | "back20" | "reach" | "dauMau" | "wauMau";
 
 /** Sort the table; rows missing the sorted value always go last. */
 export function sortBoardRows(rows: BoardRowView[], key: BoardSortKey, desc: boolean): BoardRowView[] {
-  const val = (r: BoardRowView): string | number | null => (key === "name" ? r.name : key === "lead" ? r.lead : r[key]);
+  const val = (r: BoardRowView): string | number | null => r[key];
   return [...rows].sort((a, b) => {
     const x = val(a), y = val(b);
     if (x == null && y == null) return a.name.localeCompare(b.name);

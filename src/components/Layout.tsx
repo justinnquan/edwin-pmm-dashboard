@@ -17,7 +17,7 @@ import { Rail } from "./Rail";
 import { NAV, navFor } from "./nav";
 import { ErrorBoundary } from "./ErrorBoundary";
 import { PageLoading } from "./states";
-import { SourceToggle } from "./SourceToggle";
+import { DataStatus } from "./DataStatus";
 import { LiveGate } from "./LiveGate";
 import { EdwinLogo } from "./EdwinLogo";
 
@@ -51,7 +51,7 @@ export function Layout() {
             </span>
           </div>
           <nav className="flex items-center gap-1 px-4 py-2 overflow-x-auto" aria-label="Sections">
-            <SourceToggle compact />
+            <DataStatus compact />
             {NAV.map((n) => (
               <NavLink
                 key={n.path}

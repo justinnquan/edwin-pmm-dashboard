@@ -108,7 +108,7 @@ export function regionsWithData(d: ImpactData | null = weeklySource()): Region[]
 }
 
 /** The source these pages read: the selected year's when it has Power BI,
-    else the newest source that has. Null on Sample and before any weekly
+    else the newest source that has. Null before any weekly
     import, which the pages show as an empty state. */
 export function weeklySource(): ImpactData | null {
   if (src().powerbi) return src();

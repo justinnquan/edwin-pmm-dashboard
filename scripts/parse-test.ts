@@ -31,6 +31,7 @@ import {
 } from "../src/analytics/impact";
 import type { BoardReport, PowerBiWeek, SendRecord } from "../src/data/schema";
 import { boardsView, regionsWithBoards, sortBoardRows } from "../src/analytics/reach";
+import { reachRate, returnsView } from "../src/analytics/returns";
 import { courseWeeks, regionsWithSubjects, subjectsView, supplyVsUse } from "../src/analytics/subjects";
 
 const DIR = join(fileURLToPath(new URL(".", import.meta.url)), "fixtures");
@@ -500,6 +501,32 @@ eq(cardStatus(null, EXPORTED, true), "Optional", "Card: nothing loaded on an opt
   ok(cwS[1].bars.every((b) => !b.isSend), "Subjects: only the featured course is marked");
   const asv = subjectsView("alberta", dA)!;
   ok(asv.supply === null && asv.courses === null, "Subjects: Ministry panels are Ontario only");
+}
+
+/* --- Return rates: Overview panel and Boards columns (fixtures only, no real data) --- */
+{
+  const near = (a: number | null | undefined, b: number, tol = 0.001) => a != null && Math.abs(a - b) < tol;
+  // Boards: every tracker column joins, and the older layout's DAU/MAU shows.
+  const bv = boardsView("ontario", "classroom", s as ImpactData)!;
+  const al = bv.rows.find((r) => /Algoma/.test(r.name))!;
+  eq([al.back1, al.back5, al.back10, al.back20, al.reach, al.tier, al.dauMau, al.wauMau], [0.12, 0.3, 0.45, 0.6, 0.83, "T2", 0.15, 0.48], "Returns: Boards row carries every tracker column");
+  ok(bv.stickiness, "Returns: DAU/MAU columns shown when the file has them");
+  eq(sortBoardRows(bv.rows, "back1", true)[0].name, al.name, "Returns: Boards table sorts by 1-day rate");
+  // Overview panel on the tracker's own download (counts).
+  const kd = parseCst(fx("cst-ken-history.csv"), "2026-12-01");
+  const send = (id: string, date: string, region: SendRecord["region"]): SendRecord => ({ id, name: id, tool: "Pardot", date, audience: "logged-in", delivered: 100, extra: {}, from: "hand", region });
+  const rd: ImpactData = { cst: { rows: kd.rows, asOf: "2026-11-30" }, sends: [send("Weekend send", "2026-11-28", "ontario"), send("Alberta send", "2026-11-26", "alberta"), send("Canada send", "2026-11-24", "canada")] };
+  const rv = returnsView("ontario", rd)!;
+  eq([rv.asOf, rv.prevDate, rv.boards, rv.series.length], ["2026-11-30", "2026-11-23", 2, 6], "Returns: newest day, the day a week before, boards, trend length");
+  eq(rv.tiles.map((t) => t.key), ["d1", "d5", "d10", "d20", "reach"], "Returns: five tiles in the tracker's order");
+  ok(near(rv.tiles[0].rate, 0.15) && near(rv.tiles[0].prev, 0.1), "Returns: 1-day rate now and a week earlier, weighted by classroom teachers");
+  ok(near(rv.tiles[3].rate, (296 / 494 * 600 + 5358 / 8930 * 13000) / 13600, 1e-9), "Returns: 20-day rate is the classroom-weighted board rates");
+  ok(near(rv.tiles[4].rate, (494 + 8930) / 13600, 1e-9), "Returns: since Aug 1 is teachers seen over classroom teachers");
+  eq(rv.sends, [{ date: "2026-11-24", name: "Canada send" }, { date: "2026-11-30", name: "Weekend send" }], "Returns: sends reaching Ontario marked on the next tracker day; Alberta's left out");
+  eq([rv.byTier.map((g) => g.name), rv.byLead.map((g) => g.name)], [["T1", "T2"], ["Lead B", "Lead A"]], "Returns: tier and lead groups, most classroom teachers first");
+  ok(!rv.stickiness, "Returns: the download has no DAU/MAU");
+  ok(returnsView("canada", rd) != null && returnsView("alberta", rd) === null && returnsView("ontario", {}) === null, "Returns: Ontario and Canada only, and only with the tracker loaded");
+  eq(reachRate({ board: "x", date: "d", classrooms: 100, nAug1: 150 }), 1, "reachRate: capped at 100%");
 }
 
 console.log(`parse-test: ${passed} passed, ${failed} failed`);

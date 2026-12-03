@@ -18,8 +18,7 @@
 
    A publish can hold more than one school year, each as its own source (see
    file/input.ts for why they are never joined). `src()` is always the one for
-   the selected year; the filter store moves it with `selectFor()`. Sample has
-   a single source, so for it nothing here changes.
+   the selected year; the filter store moves it with `selectFor()`. The synthetic placeholder has a single source, so for it nothing here changes.
 =========================================================================== */
 import type { DataSource } from "./schema";
 import { createSyntheticSource } from "./synthetic";
