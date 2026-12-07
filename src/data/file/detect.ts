@@ -42,14 +42,17 @@ const LABEL: Record<FileKind, string> = {
   "cst-latest": "Return rate tracker · per-board file — not needed: it repeats the newest day of the history file. Load ontario-return-rate-history.csv",
   "cst-windows": "Return rate tracker · window dates — not needed",
   "pardot-email": "Pardot email report",
+  "pardot-emails": "Pardot email summaries",
   "pardot-automation": "Pardot automation report (drip)",
   "pardot-program": "Pardot engagement program report (drip)",
   "yesware-step": "Yesware sequence step",
+  "yesware-sheet": "Yesware campaigns",
 };
 
 const make = (card: ImportCard, kind: FileKind): Detected => ({ card, kind, label: LABEL[kind] });
 
-/** Text files only; an .xlsx is the Ministry workbook (`detectWorkbook`). */
+/** Text files only. An .xlsx is the Ministry workbook, or else Yesware's
+    campaign sheet (Data Import turns its sheets into text and asks again). */
 export function detectFile(text: string): Detected | null {
   const edu = classifyEduTab(text);
   if (edu) return make("ministry", `edu-${edu}`);

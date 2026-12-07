@@ -125,9 +125,15 @@ export function SendsTable({
                       <div style={{ fontSize: 12, color: T.muted, paddingTop: 3, maxWidth: 230 }}>
                         Pardot list: {s.lists.join(", ")}
                       </div>
+                    ) : s.tool === "Pardot" && s.from === "file" ? (
+                      <div style={{ fontSize: 12, color: T.muted, paddingTop: 3, maxWidth: 230 }}>
+                        From the email's name: "Teacher" sends go to the master teacher list (logged-in teachers).
+                      </div>
                     ) : s.tool === "Yesware" ? (
                       <div style={{ fontSize: 12, color: T.muted, paddingTop: 3, maxWidth: 230 }}>
-                        Yesware exports don't say who it went to.
+                        {s.audience
+                          ? "Yesware campaigns are read as going to Ontario principals; change it here if one didn't."
+                          : "Yesware exports don't say who it went to."}
                       </div>
                     ) : null}
                     {s.audience === "chosen-boards" && (
@@ -170,6 +176,11 @@ export function SendsTable({
                   <td style={{ ...cell, textAlign: "right" }}>
                     {int(r.clickCount)} {r.clickLabel === "replied" ? "replies" : ""}
                     {r.clickRate != null && <div style={{ fontSize: 12, color: T.muted }}>{pctAbs(r.clickRate)}</div>}
+                    {r.registrations != null && (
+                      <div style={{ fontSize: 12, color: T.muted }}>
+                        {int(r.registrations)} registered{r.regRate != null ? ` · ${pctAbs(r.regRate)}` : ""}
+                      </div>
+                    )}
                   </td>
                   <td style={cell}>
                     <Chip tone={STATUS_TONE[r.status]}>{r.status}</Chip>

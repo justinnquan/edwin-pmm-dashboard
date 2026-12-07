@@ -133,16 +133,78 @@ export interface SendRow {
   /** The label for the click column: replies for Yesware. */
   clickLabel: "clicked" | "replied";
   clickCount: number | null;
+  /** Session sign-ups the email led to (Yesware), with their share of delivered. */
+  registrations: number | null;
+  regRate: number | null;
   /** Every label/value pair for the expanded row. */
   detail: [string, string][];
 }
 
 const share = (n: number | null | undefined, d: number | null | undefined) => (n == null || !d ? null : n / d);
 
+/** How every page states a send's email figures.
+    - Opened: unique opens ÷ delivered (Pardot's HTML open rate).
+    - Clicked: total clicks ÷ delivered (Pardot's total CTR), unique clicks
+      only when an export has no total.
+    - Click-to-open: total clicks ÷ total opens; unique ÷ unique only when
+      a send has no totals (one added by hand).
+    - Yesware: CTR is registrations ÷ delivered whenever the export has
+      registrations (Yesware often doesn't track clicks); its own click
+      rate only when there are none.
+    Justin (7 Dec 2026): use the total rates, not the unique ones; for
+    Yesware, registrations against delivered. */
+export interface EmailRates {
+  openRate: number | null;
+  /** What `clickRate` counts: clicks, or registrations (Yesware). */
+  clickBasis: "clicks" | "registrations";
+  clicks: number | null;
+  clickRate: number | null;
+  ctor: number | null;
+  /** False when there is nothing to put in the CTR (Yesware reporting 0%
+      clicks and no registrations). */
+  clicksTracked: boolean;
+  replyRate: number | null;
+  registrations: number | null;
+  regRate: number | null;
+}
+
+export function emailRates(s: SendRecord): EmailRates {
+  const byReg = s.tool === "Yesware" && s.registrations != null;
+  const clicks = byReg ? s.registrations! : s.clicksTotal ?? s.clicked ?? null;
+  // Yesware's counts are rates × delivered, so a ratio of them says nothing new.
+  const ctor =
+    s.tool === "Yesware"
+      ? null
+      : s.clicksTotal != null && s.opensTotal
+      ? s.clicksTotal / s.opensTotal
+      : s.clicksTotal == null && s.clicked != null && s.opened
+      ? s.clicked / s.opened
+      : null;
+  return {
+    openRate: share(s.opened, s.delivered),
+    clickBasis: byReg ? "registrations" : "clicks",
+    clicks,
+    clickRate: share(clicks, s.delivered),
+    ctor,
+    clicksTracked: clicks != null,
+    replyRate: share(s.replied, s.delivered),
+    registrations: s.registrations ?? null,
+    regRate: share(s.registrations, s.delivered),
+  };
+}
+
+/** The Data Import log line for an export's sends. */
+export function sendsNote(label: string, sends: readonly SendRecord[]): string {
+  if (sends.length === 1) return `${label}: "${sends[0].name}"`;
+  const combined = sends.filter((s) => s.extra["Groups combined"]).length;
+  return `${label}: ${sends.length} sends${combined ? `, ${combined} of them split into groups and added back together` : ""}`;
+}
+
 export function sendRows(sends: readonly SendRecord[]): SendRow[] {
   return sends.map((s) => {
     const replied = s.tool === "Yesware";
-    const count = replied ? s.replied ?? null : s.clicked ?? null;
+    const e = emailRates(s);
+    const count = replied ? s.replied ?? null : e.clicks;
     return {
       send: s,
       status: !s.date
@@ -152,10 +214,12 @@ export function sendRows(sends: readonly SendRecord[]): SendRow[] {
         : s.audience === "chosen-boards" && !s.boards?.length
         ? "Needs boards"
         : "Ready",
-      openRate: share(s.opened, s.delivered),
+      openRate: e.openRate,
       clickRate: share(count, s.delivered),
       clickLabel: replied ? "replied" : "clicked",
       clickCount: count,
+      registrations: e.registrations,
+      regRate: e.regRate,
       detail: Object.entries(s.extra).filter(([k]) => k !== "Name"),
     };
   });

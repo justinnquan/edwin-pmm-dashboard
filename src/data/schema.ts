@@ -333,9 +333,18 @@ export interface SendRecord {
   delivered: number | null;
   /** Unique opens (Pardot), or open rate × delivered (Yesware). */
   opened?: number | null;
-  /** Unique clicks. */
+  /** Unique clicks. Null when the tool didn't track clicks (Yesware often
+      doesn't: its export then says 0%). */
   clicked?: number | null;
+  /** Pardot's total (not unique) HTML opens and clicks. The dashboard shows
+      click rates from these (Justin, 7 Dec 2026): total CTR = total clicks ÷
+      delivered, click-to-open = total clicks ÷ total opens. */
+  opensTotal?: number | null;
+  clicksTotal?: number | null;
   replied?: number | null;
+  /** Sign-ups for the session the email pointed to (Yesware invitations),
+      a stand-in when clicks weren't tracked. */
+  registrations?: number | null;
   /** Every label/value the export carried, for the expanded row. */
   extra: Record<string, string>;
   from: Origin;

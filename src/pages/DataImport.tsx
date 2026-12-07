@@ -36,7 +36,7 @@ import { buildInput } from "../data/file/input";
 import type { InputFiles, Finding } from "../data/file/load";
 import { decodeText, eduFromWorkbook, type EduFiles } from "../data/file/edu";
 import { detectFile, type ImportCard } from "../data/file/detect";
-import { parsePardotEmail, parseYeswareStep } from "../data/file/campaignExports";
+import { parseSends, workbookSheetsAsText } from "../data/file/campaignExports";
 import { fitForPublish, mergeInputs, unionStamped } from "../data/file/merge";
 import { OTHER_REGIONS, parseWeekly, type ManualInputs, type PbiFiles, type Stamped } from "../data/file/weekly";
 import { regionFromName } from "../data/file/powerbi";
@@ -44,7 +44,7 @@ import type { Region, SendRecord } from "../data/schema";
 
 type PbiAdd = { active?: Stamped; boards: Stamped[]; subjects: Stamped[] };
 const REGION_NAME: Record<Region, string> = { ontario: "Ontario", alberta: "Alberta", canada: "Canada" };
-import { sourceCards, courseOptions, boardOptions, weekRows, type CardView } from "../analytics/importView";
+import { sourceCards, courseOptions, boardOptions, weekRows, sendsNote, type CardView } from "../analytics/importView";
 import { nextDue, PBI, MINISTRY, CST, SENDS, DRIP, HAND, type CardStatus } from "../analytics/importChecks";
 import { fmtShort, todayIso } from "../lib/dates";
 
@@ -342,12 +342,20 @@ export default function DataImport() {
     for (const file of files) {
       try {
         if (/\.xlsx$/i.test(file.name)) {
-          const r = await eduFromWorkbook(await file.arrayBuffer());
+          const buf = await file.arrayBuffer();
+          const r = await eduFromWorkbook(buf);
           if (r.files) {
             workbook = r.files;
             lines.push({ card: "ministry", file: file.name, note: "Ministry workbook", ok: true });
+            continue;
+          }
+          // Not the Ministry workbook: Yesware's campaign sheet is an .xlsx too.
+          const found = (await workbookSheetsAsText(buf)).flatMap((t) => parseSends(t));
+          if (found.length) {
+            add.sends.push(...found);
+            lines.push({ card: "campaigns", file: file.name, note: sendsNote("Yesware campaigns", found), ok: true });
           } else
-            lines.push({ card: null, file: file.name, note: "an .xlsx is read as the Ministry workbook, and this one has no User Adoption tab", ok: false });
+            lines.push({ card: null, file: file.name, note: "not recognised — an .xlsx here is the Ministry workbook (with its User Adoption tab) or Yesware's campaign sheet", ok: false });
           continue;
         }
         const text = decodeText(await file.arrayBuffer());
@@ -414,12 +422,14 @@ export default function DataImport() {
             ok(`${d.label}, exported ${fmtShort(exportedOn)}`);
             break;
           case "pardot-email":
-          case "yesware-step": {
-            const s = d.kind === "pardot-email" ? parsePardotEmail(text, manualNow(fresh).listAudience) : parseYeswareStep(text);
-            if (!s) lines.push({ card: d.card, file: file.name, note: "recognised, but no send could be read from it", ok: false });
+          case "pardot-emails":
+          case "yesware-step":
+          case "yesware-sheet": {
+            const found = parseSends(text, manualNow(fresh).listAudience);
+            if (!found.length) lines.push({ card: d.card, file: file.name, note: "recognised, but no send could be read from it", ok: false });
             else {
-              add.sends.push(s);
-              ok(`${d.label}: "${s.name}"`);
+              add.sends.push(...found);
+              ok(sendsNote(d.label, found));
             }
             break;
           }

@@ -89,6 +89,13 @@ The ⓘ beside Overview's "Recent sends" and the Campaigns verdict explains this
   logged-in count, or the week isn't finished.
 - It is a before-and-after comparison, not a controlled test.
 
+**Email figures.** Pardot: opened is unique opens ÷ delivered; CTR is **total** clicks ÷ delivered;
+click-to-open is total clicks ÷ total opens. Sends split into "Group 1/2/3" of the master teacher
+list are added back into one send, and every rate is worked out again from the summed counts.
+Yesware: CTR is **registrations ÷ delivered** (sign-ups for the session the email pointed to; Yesware
+often doesn't track clicks). Data Import reads Pardot's stacked email summaries (date, region and
+audience come from the coded email name) and Yesware's stacked campaign sheet (.xlsx or CSV).
+
 ## Develop
 
 ```bash

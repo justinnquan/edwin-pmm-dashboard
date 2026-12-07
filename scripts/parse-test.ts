@@ -17,7 +17,8 @@ import { detectFile } from "../src/data/file/detect";
 import { parseActiveUsers, parseAnyBoards, parsePbiBoards, parseSubjects, regionFromName } from "../src/data/file/powerbi";
 import { parseWeekly } from "../src/data/file/weekly";
 import { detectCst, parseCst } from "../src/data/file/cst";
-import { parseDrip, parsePardotEmail, parseYeswareStep } from "../src/data/file/campaignExports";
+import { parseDrip, parsePardotEmail, parsePardotEmails, parseSends, parseYeswareSheet, parseYeswareStep } from "../src/data/file/campaignExports";
+import { emailRates, sendRows, sendsNote } from "../src/analytics/importView";
 import { boardKey, matchBoards } from "../src/data/file/boardNames";
 import { eduFromCsvs, parseEdu } from "../src/data/file/edu";
 import { buildInput } from "../src/data/file/input";
@@ -58,6 +59,8 @@ const DETECT: [string, string, string][] = [
   ["pardot-automation-1.csv", "campaigns", "pardot-automation"],
   ["pardot-program.csv", "campaigns", "pardot-program"],
   ["yesware-step.csv", "campaigns", "yesware-step"],
+  ["pardot-emails.csv", "campaigns", "pardot-emails"],
+  ["yesware-sheet.csv", "campaigns", "yesware-sheet"],
   ["edu-adoption.csv", "ministry", "edu-adoption"],
   ["edu-boards.csv", "ministry", "edu-boards"],
   ["edu-courses.csv", "ministry", "edu-courses"],
@@ -102,6 +105,42 @@ eq(parsePardotEmail(fx("pardot-email.csv"))!.id, pe.id, "Pardot email: same expo
 const ys = parseYeswareStep(fx("yesware-step.csv"))!;
 eq([ys.name, ys.date, ys.audience, ys.delivered, ys.opened, ys.replied], ["Example Sequence for Principals", undefined, undefined, 400, 240, 8], "Yesware: no date, no audience, opened = rate × delivered");
 ok(!JSON.stringify(ys).includes("example body"), "Yesware: the email body is not stored");
+eq([pe.opensTotal, pe.clicksTotal], [3100, 410], "Pardot email: total opens and clicks kept");
+
+// Pardot summaries stacked in one file; split sends added back together.
+const pm = parsePardotEmails(fx("pardot-emails.csv"));
+eq(pm.map((s) => [s.date, s.name, s.region ?? null, s.audience ?? null]), [
+  ["2026-09-20", "Example Webinar Invite", "canada", "logged-in"],
+  ["2026-11-03", "Example Tips Email", "ontario", "logged-in"],
+  ["2026-11-24", "Example Tips Email", "ontario", "logged-in"],
+  ["2026-12-01", "Example Leaders Note", "alberta", null],
+], "Pardot summaries: date, name (suffix and group dropped), region and audience from the coded name; a re-send three weeks later is its own send");
+const tips = pm[1];
+eq([tips.delivered, tips.opened, tips.clicked, tips.opensTotal, tips.clicksTotal], [2994, 900, 270, 1200, 350], "Pardot summaries: three groups' counts added");
+eq([tips.extra["Total Bounced"], tips.extra["Total Delivered"], tips.extra["Total Click Through Rate"], tips.extra["Click to Open Ratio"]], ["3 Soft and 3 hard", "2,994", "11.69%", "30.00%"], "Pardot summaries: rates worked out again from the summed counts");
+eq(tips.extra["Groups combined"], "Group 1 (2026-11-03), Group 2 (2026-11-05), Group 3 (2026-11-05)", "Pardot summaries: the groups are named");
+eq(pm[2].extra["Groups combined"]?.startsWith("Group 1 (2026-11-24), Group 2"), true, "Pardot summaries: the re-send's own two groups combine");
+eq(pm[0].extra["Groups combined"], undefined, "Pardot summaries: a single send keeps Pardot's own figures");
+eq(new Set(pm.map((s) => s.id)).size, 4, "Pardot summaries: one id per send");
+eq(parsePardotEmails(fx("pardot-emails.csv")).map((s) => s.id), pm.map((s) => s.id), "Pardot summaries: same file → same ids");
+const tr = emailRates(tips);
+eq([tr.clickRate?.toFixed(4), tr.ctor?.toFixed(4), tr.clicksTracked], [(350 / 2994).toFixed(4), (350 / 1200).toFixed(4), true], "Rates: CTR and click-to-open from total clicks and total opens");
+eq(sendsNote("Pardot email summaries", pm), "Pardot email summaries: 4 sends, 2 of them split into groups and added back together", "Data Import log line for a stacked file");
+
+// Yesware campaigns stacked in one sheet.
+const yw = parseYeswareSheet(fx("yesware-sheet.csv"));
+eq(yw.map((s) => [s.name, s.date, s.audience, s.region, s.delivered, s.opened, s.clicked, s.replied, s.registrations]), [
+  ["Example Family Sessions", "2026-10-14", "principals", "ontario", 300, 180, null, 6, 45],
+  ["Example Leaders Community: Spring", "2026-11-02", "principals", "ontario", 300, 150, 60, 3, 30],
+], "Yesware sheet: date from the title, rates read as fractions, 0% clicks → not tracked, registrations kept");
+eq(yw[0].extra["Click Rate"], "0% (clicks not tracked)", "Yesware sheet: the expanded row says clicks weren't tracked");
+const yr = emailRates(yw[0]);
+eq([yr.clickBasis, yr.clickRate, yr.registrations], ["registrations", 0.15, 45], "Rates: Yesware CTR is registrations ÷ delivered");
+eq([emailRates(yw[1]).clickBasis, emailRates(yw[1]).clickRate], ["registrations", 0.1], "Rates: Yesware CTR uses registrations even when clicks were tracked");
+eq(emailRates({ ...yw[1], registrations: null }).clickRate, 0.2, "Rates: Yesware with no registrations falls back to its click rate");
+eq(emailRates(tips).clickBasis, "clicks", "Rates: Pardot CTR stays total clicks");
+eq(sendRows(yw).map((r) => [r.clickLabel, r.clickCount, r.registrations]), [["replied", 6, 45], ["replied", 3, 30]], "Data Import rows: Yesware shows replies and registrations");
+eq(parseSends(fx("yesware-sheet.csv")).length + parseSends(fx("pardot-emails.csv")).length + parseSends(fx("pardot-email.csv")).length, 7, "parseSends: every layout through one door");
 const d1 = parseDrip(fx("pardot-automation-1.csv"))!;
 eq(d1.drip, "Onboarding Drip 2026", "Drip: name after the dash");
 eq(d1.emails.map((e) => e.key), ["Stage 1 Email 2", "Stage 1 Email 3", "Stage 2 Email 1", "Stage 4 Email 3", "Completion"], "Drip: stage order, Completion last");

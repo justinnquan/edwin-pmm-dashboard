@@ -429,18 +429,27 @@ function CourseBars({ detail }: { detail: SendDetail }) {
 function EmailFunnel({ detail }: { detail: SendDetail }) {
   const e = detail.email;
   const yes = detail.send.tool === "Yesware";
+  const pct1 = (x: number | null) => (x == null ? "—" : `${(x * 100).toFixed(1)}%`);
+  const groups = detail.send.extra["Groups combined"];
   const rows = [
     { label: "Delivered", v: e.delivered == null ? "—" : int(e.delivered), w: e.delivered ? 1 : 0 },
     { label: "Opened", v: e.openRate == null ? "—" : `${Math.round(e.openRate * 100)}%`, w: e.openRate ?? 0 },
-    yes
-      ? { label: "Replied", v: e.replyRate == null ? "—" : `${(e.replyRate * 100).toFixed(1)}%`, w: e.replyRate ?? 0 }
-      : { label: "Clicked", v: e.clickRate == null ? "—" : `${(e.clickRate * 100).toFixed(1)}%`, w: e.clickRate ?? 0 },
+    e.clickBasis === "registrations"
+      ? { label: "CTR (registered)", v: `${int(e.registrations)} · ${pct1(e.clickRate)}`, w: e.clickRate ?? 0 }
+      : yes && !e.clicksTracked
+      ? { label: "Clicked", v: "Not tracked", w: 0 }
+      : { label: "Clicked", v: pct1(e.clickRate), w: e.clickRate ?? 0 },
+    ...(e.ctor != null ? [{ label: "Click-to-open", v: pct1(e.ctor), w: e.ctor }] : []),
+    ...(yes ? [{ label: "Replied", v: pct1(e.replyRate), w: e.replyRate ?? 0 }] : []),
+    ...(e.registrations != null && e.clickBasis !== "registrations"
+      ? [{ label: "Registered", v: `${int(e.registrations)} · ${pct1(e.regRate)}`, w: e.regRate ?? 0 }]
+      : []),
   ];
   return (
     <div className="flex flex-col gap-2 pt-1">
       <span style={{ fontSize: 17, fontWeight: 600, color: T.ink }}>The email itself</span>
       {rows.map((r) => (
-        <div key={r.label} className="grid items-center gap-3" style={{ gridTemplateColumns: "90px minmax(0, 1fr) 120px" }}>
+        <div key={r.label} className="grid items-center gap-3" style={{ gridTemplateColumns: "110px minmax(0, 1fr) 120px" }}>
           <span style={{ fontSize: 15, color: T.soft }}>{r.label}</span>
           <div style={{ height: 16, background: T.track, borderRadius: 3 }}>
             <div style={{ height: 16, background: T.amber, borderRadius: 3, width: `${Math.min(1, r.w) * 100}%` }} />
@@ -448,13 +457,18 @@ function EmailFunnel({ detail }: { detail: SendDetail }) {
           <span className="text-right" style={{ ...num, fontSize: 13, fontWeight: 600 }}>{r.v}</span>
         </div>
       ))}
-      {e.peerOpenRate != null && (
-        <span style={{ fontSize: 13, color: T.muted }}>
-          Earlier {detail.send.tool} sends opened at {Math.round(e.peerOpenRate * 100)}% (median of {e.peers}).
-          {detail.send.layout === "pardot-email" ? " Unique opens and clicks." : ""}
-          {yes ? " Yesware gives rates; counts are rate × delivered." : ""}
-        </span>
-      )}
+      <span style={{ fontSize: 13, color: T.muted, lineHeight: 1.5 }}>
+        {e.peerOpenRate != null ? `Earlier ${detail.send.tool} sends opened at ${Math.round(e.peerOpenRate * 100)}% (median of ${e.peers}). ` : ""}
+        {detail.send.tool === "Pardot"
+          ? "Opened is unique opens ÷ delivered. Clicked is total clicks ÷ delivered (total CTR); click-to-open is total clicks ÷ total opens. "
+          : ""}
+        {groups ? `Sent to the teacher list in parts (${groups}); the figures are the parts added together. ` : ""}
+        {yes ? "Yesware gives rates; counts are rate × delivered. " : ""}
+        {e.clickBasis === "registrations"
+          ? "CTR is registrations for the session the email pointed to ÷ delivered (Yesware often doesn't track clicks)."
+          : ""}
+        {e.registrations != null && e.clickBasis !== "registrations" ? "Registered is sign-ups for the session the email pointed to." : ""}
+      </span>
     </div>
   );
 }
@@ -467,14 +481,16 @@ function EverySend({ rows }: { rows: SendRow[] }) {
         <p style={{ margin: 0, color: T.soft }}>No sends yet.</p>
       ) : (
         <div style={{ overflowX: "auto" }}>
-          <table className="phia-table w-full" style={{ minWidth: 860 }}>
+          <table className="phia-table w-full" style={{ minWidth: 1040 }}>
             <thead>
               <tr>
                 <th>Send</th>
                 <th>Sent to</th>
                 <th style={{ textAlign: "right" }}>Delivered</th>
                 <th style={{ textAlign: "right" }}>Opened</th>
-                <th style={{ textAlign: "right" }}>Clicked</th>
+                <th style={{ textAlign: "right" }} title="Pardot: total clicks ÷ delivered. Yesware: registrations ÷ delivered.">CTR</th>
+                <th style={{ textAlign: "right" }} title="Total clicks ÷ total opens">Click-to-open</th>
+                <th style={{ textAlign: "right" }} title="Sign-ups for the session the email pointed to">Registered</th>
                 <th style={{ width: 220 }}>Teachers active vs expected</th>
                 <th>Verdict</th>
               </tr>
@@ -498,7 +514,14 @@ function EverySend({ rows }: { rows: SendRow[] }) {
                     <td style={{ fontSize: 14 }}>{r.send.audience ? AUDIENCE_LABEL[r.send.audience] : "—"}</td>
                     <td style={{ ...num, textAlign: "right" }}>{int(r.send.delivered)}</td>
                     <td style={{ ...num, textAlign: "right" }}>{r.openRate == null ? "—" : `${Math.round(r.openRate * 100)}%`}</td>
-                    <td style={{ ...num, textAlign: "right" }}>{r.clickRate == null ? "—" : `${(r.clickRate * 100).toFixed(1)}%`}</td>
+                    <td style={{ ...num, textAlign: "right" }}>
+                      {r.clickRate != null ? `${(r.clickRate * 100).toFixed(1)}%` : r.send.tool === "Yesware" ? <span style={{ color: T.muted }}>Not tracked</span> : "—"}
+                    </td>
+                    <td style={{ ...num, textAlign: "right" }}>{r.ctor == null ? "—" : `${(r.ctor * 100).toFixed(1)}%`}</td>
+                    <td style={{ ...num, textAlign: "right" }}>
+                      {r.registrations == null ? "—" : int(r.registrations)}
+                      {r.regRate != null && <div style={{ fontSize: 12, color: T.muted }}>{`${(r.regRate * 100).toFixed(1)}%`}</div>}
+                    </td>
                     <td>
                       <DivergingBar value={lift} scale={scale} text={lift == null ? "—" : signed(lift)} muted={!judged} height={14} />
                     </td>

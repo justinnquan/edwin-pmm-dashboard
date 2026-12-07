@@ -153,6 +153,74 @@ Example attachment.pdf120.0 KB
 `
 );
 
+// Pardot email summaries stacked in one file (made-up numbers): a Canada send
+// with a language suffix, a send split into three groups over two days, the
+// same name re-sent three weeks later (its own send), and an Alberta principal
+// send (no audience rule for that segment).
+{
+  const block = (title, sent, sb, hb, opensT, opensU, clicksT, clicksU, out) => {
+    const delivered = sent - sb - hb;
+    const pc = (n, d) => ((n / d) * 100).toFixed(2) + "%";
+    const q = (n) => (n >= 1000 ? `"${n.toLocaleString("en-US")}"` : String(n));
+    return [
+      `${title},`,
+      `Total Sent,${q(sent)}`,
+      `Total Queued,0`,
+      `Total Bounced,${sb} Soft and ${hb} hard`,
+      `Total Delivered,${q(delivered)}`,
+      `Total Failed,0`,
+      `Delivery Rate,${pc(delivered, sent)}`,
+      `Total HTML Opens,${q(opensT)}`,
+      `Unique HTML Opens,${q(opensU)}`,
+      `HTML Open Rate,${pc(opensU, delivered)}`,
+      `Total Clicks,${q(clicksT)}`,
+      `Total Click Through Rate,${pc(clicksT, delivered)}`,
+      `Unique Clicks,${q(clicksU)}`,
+      `Unique Click Through Rate,${pc(clicksU, delivered)}`,
+      `Click to Open Ratio,${pc(clicksU, opensU)}`,
+      `Total Opt Outs,${out}`,
+      `Opt Out Rate,${pc(out, delivered)}`,
+      `Total Spam Complaints,0`,
+      `Spam Complaint Rate,0.00%`,
+      `Prospects on Recipient Lists,${q(sent + 500)}`,
+      `Suppressed Prospects,${q(400)}`,
+      `Unmailable Prospects,100`,
+      `Duplicate Prospects,0`,
+      `,`,
+    ].join("\r\n");
+  };
+  W(
+    "pardot-emails.csv",
+    [
+      block("260920 - MKT - Engage - Teacher - CAN - Example Webinar Invite - EN", 2000, 0, 20, 600, 500, 80, 50, 4),
+      block("261103 - MKT - Nurt - Teacher - ON - Example Tips Email Group 1", 1000, 1, 2, 400, 300, 120, 90, 2),
+      block("261105 - MKT - Nurt - Teacher - ON - Example Tips Email Group 2", 1000, 2, 1, 380, 280, 100, 80, 1),
+      block("261105 - MKT - Nurt - Teacher - ON - Example Tips Email Group 3", 1000, 0, 0, 420, 320, 130, 100, 3),
+      block("261124 - MKT - Nurt - Teacher - ON - Example Tips Email Group 1", 1000, 0, 0, 300, 250, 60, 40, 1),
+      block("261124 - MKT - Nurt - Teacher - ON - Example Tips Email Group 2", 1000, 0, 0, 310, 260, 70, 50, 1),
+      block("261201 - MKT - Engage - Principal - AB - Example Leaders Note", 300, 0, 0, 200, 150, 30, 20, 0),
+    ].join("\r\n") + "\r\n"
+  );
+}
+
+// Yesware campaigns stacked in one sheet, as the .xlsx saves to CSV: a blank
+// first row, rates as fractions, a 0% click rate (not tracked), registrations.
+W(
+  "yesware-sheet.csv",
+  [
+    "",
+    "Example Family Sessions 10/14/2026 Campaign",
+    "0.02", "Reply Rate", "0.6", "Open Rate", "0", "Click Rate", "6", "Replied", "0", "Scheduled", "300", "Delivered", "0", "Skipped",
+    "45", "Registrations from email",
+    "",
+    "Example Leaders Community: Spring 11/2/2026 Campaign",
+    "0.01", "Reply Rate", "0.5", "Open Rate", "0.2", "Click Rate", "3", "Replied", "0", "Scheduled", "300", "Delivered", "0", "Skipped",
+    "30", "Registrations from email",
+  ]
+    .map((l) => (l.includes(",") || l.includes(":") ? `"${l}"` : l))
+    .join("\r\n") + "\r\n"
+);
+
 // Ministry report tabs, as exported (made-up numbers). The Nov 18 column is
 // pre-laid for the rest of term and blank, as in the real report.
 W(

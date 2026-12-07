@@ -40,7 +40,7 @@ import { SCHOOL_START_2026_27 } from "../data/schoolCalendar";
 import { boardKey } from "../data/file/boardNames";
 import { onboardEvents, type OnboardEvent } from "./boards";
 import { pbiTotals, CST, MINISTRY, PBI, SENDS } from "./importChecks";
-import { AUDIENCE_LABEL } from "./importView";
+import { AUDIENCE_LABEL, emailRates, type EmailRates } from "./importView";
 import { int } from "./format";
 import { addDays, fmtShort, fromIso, iso } from "../lib/dates";
 import {
@@ -467,11 +467,8 @@ export interface Check {
   detail: string;
 }
 
-export interface EmailCheck {
+export interface EmailCheck extends EmailRates {
   delivered: number | null;
-  openRate: number | null;
-  clickRate: number | null;
-  replyRate: number | null;
   peerOpenRate: number | null;
   peers: number;
 }
@@ -508,16 +505,13 @@ export interface SendDetail {
 const dir = (x: number, band: number): CheckResult => (x > band ? "up" : x < -band ? "down" : "flat");
 
 function emailCheck(send: SendRecord, all: readonly SendRecord[]): { check: Check; email: EmailCheck } {
-  const rate = (n: number | null | undefined) => (n != null && send.delivered ? n / send.delivered : null);
   const peers = all.filter(
     (s) => s.id !== send.id && s.tool === send.tool && s.delivered && s.opened != null && (!send.date || (s.date != null && s.date < send.date))
   );
   const peerOpenRate = peers.length ? median(peers.map((s) => s.opened! / s.delivered!)) : null;
   const email: EmailCheck = {
+    ...emailRates(send),
     delivered: send.delivered,
-    openRate: rate(send.opened),
-    clickRate: rate(send.clicked),
-    replyRate: rate(send.replied),
     peerOpenRate,
     peers: peers.length,
   };
@@ -812,24 +806,17 @@ export function dripWeekly(d: ImpactData | null = weeklySource()): DripWeek[] {
   return out;
 }
 
-export interface SendRow {
+export interface SendRow extends EmailRates {
   send: SendRecord;
   verdict: Verdict;
-  openRate: number | null;
-  clickRate: number | null;
 }
 
 /** Every send in every region, newest first; undated sends last. Each is
-    judged in its own region. */
+    judged in its own region. Rates as `emailRates` states them. */
 export function allSends(d: ImpactData | null = weeklySource()): SendRow[] {
   return [...(d?.sends ?? [])]
     .sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""))
-    .map((s) => ({
-      send: s,
-      verdict: sendVerdict(s, d),
-      openRate: s.delivered && s.opened != null ? s.opened / s.delivered : null,
-      clickRate: s.delivered && s.clicked != null ? s.clicked / s.delivered : null,
-    }));
+    .map((s) => ({ ...emailRates(s), send: s, verdict: sendVerdict(s, d) }));
 }
 
 /** Sends in the last few weeks of Power BI data, newest first. */
